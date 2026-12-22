@@ -560,7 +560,7 @@ function openAccount() {
   const who = Store.account, d = $('#account');
   d.innerHTML = `<div class="add-head"><h2 id="account-title">${who ? esc(who.name) : 'Sign in to Bookkeep'}</h2><button class="link" data-act="close-account">Close</button></div>` + (who
     ? `<p class="by">${esc(who.email)}</p><p id="sync-line" role="status">${syncText()}</p><p class="row"><button class="btn" data-act="sign-out">Sign out</button><button class="link danger" data-act="delete-account">Delete account</button></p>`
-    : `<p>Your books will follow you to any device. ${Store.books.length ? `The ${Store.books.length === 1 ? 'book' : Store.books.length + ' books'} in this browser will move into your account.` : ''}</p><p><button class="btn" data-act="google">Continue with Google</button></p><p class="hint">Bookkeep stores your name, email and library. Only you can see them in the app, and you can delete them at any time.</p>`);
+    : `<p>Your books will follow you to any device. ${Store.books.length ? `The ${Store.books.length === 1 ? 'book' : Store.books.length + ' books'} in this browser will move into your account.` : ''}</p><p><button class="btn" data-act="google">Continue with Google</button></p><p class="hint">Bookkeep stores your name, email and library. Other readers can't see them, and you can delete them at any time. <a href="privacy.html">Privacy policy</a></p>`);
   d.showModal();
 }
 $('#account').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
