@@ -94,11 +94,10 @@ function progress(b) {
   return `<div class="progress"><input class="track" id="s-${b.id}" type="range" min="0" max="${b.pages}" value="${b.page}" style="--at:${b.page / b.pages * 100}%" data-input="track" data-change="page" data-id="${b.id}" aria-label="Page reached in ${esc(b.title)}"><label for="p-${b.id}">Page</label> ${box} <span>of ${b.pages}</span></div>`;
 }
 function welcomeView() {
-  const titles = ['Emma/Jane Austen', 'Persuasion/Jane Austen', 'Bleak House/Charles Dickens', 'Kim/Rudyard Kipling', 'Dracula/Bram Stoker', 'Walden/Henry David Thoreau', 'Middlemarch/George Eliot', 'Gora/Rabindranath Tagore'].map(t => t.split('/'));
   return `<section class="welcome"><h1 id="page-title" tabindex="-1">Keep the books you read, and what you thought of them</h1>
   <p>Add the book you're reading now. Bookkeep fills in the cover and the details, and you write the rest.</p>
   <p class="row"><button class="btn" data-act="open-add">Add your first book</button><a class="action" href="?demo">Look around a sample library</a></p>
-  <ul class="shelf decor" aria-hidden="true">${titles.map(([title, author]) => `<li class="stand"><span style="--tall:${142 + hash(title) % 21}px">${cover({ title, author })}</span></li>`).join('')}</ul></section>`;
+  <ul class="shelf decor" aria-hidden="true">${frontShelf().map(b => `<li class="stand"><span style="--tall:${142 + hash(b.title) % 21}px">${cover(b)}</span></li>`).join('')}</ul></section>`;
 }
 
 /* ---------- My bookshelf: everything ever read ---------- */

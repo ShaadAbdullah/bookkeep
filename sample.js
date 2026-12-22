@@ -42,3 +42,29 @@ function sampleLibrary() {
     ],
   };
 }
+
+/* Books on the front page shelf: a new mix on every refresh, never repeating
+   a book from the visit before. To add one, put its Open Library cover number here. */
+const FRONT_EXTRA = [
+  [10454740, 'One Hundred Years of Solitude', 'Gabriel García Márquez'], [2787359, 'The White Tiger', 'Aravind Adiga'],
+  [8348310, 'A Fine Balance', 'Rohinton Mistry'], [14635758, 'The Great Gatsby', 'F. Scott Fitzgerald'],
+  [9705237, 'Dune', 'Frank Herbert'], [12627263, 'Americanah', 'Chimamanda Ngozi Adichie'],
+  [15277502, 'The Kite Runner', 'Khaled Hosseini'], [15213474, 'Normal People', 'Sally Rooney'],
+  [15256044, 'Nineteen Eighty-Four', 'George Orwell'], [15268526, 'The Book Thief', 'Markus Zusak'],
+].map(([cover, title, author]) => ({ cover, title, author }));
+
+const frontShelf = (() => {
+  const count = 8, KEY = 'bookkeep.front';
+  let picked = null;        // chosen once per page load, so it stays put while you look around
+  return () => {
+    if (picked) return picked;
+    let last = [];
+    try { last = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { /* storage is off */ }
+    const plain = [8090214, 12752089];   // covers that look too bare for the front page
+    const pool = [...sampleLibrary().books, ...FRONT_EXTRA].filter(b => !plain.includes(b.cover) && !last.includes(b.cover));
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    picked = pool.slice(0, count).map(({ cover, title, author }) => ({ cover, title, author }));
+    try { localStorage.setItem(KEY, JSON.stringify(picked.map(b => b.cover))); } catch (e) { /* storage is off */ }
+    return picked;
+  };
+})();
