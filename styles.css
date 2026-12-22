@@ -46,6 +46,7 @@ input[type=number] { width: 5.5rem; }
 #demo-bar a { font-weight: 600; }
 .top { display: flex; align-items: center; gap: .5rem 2rem; padding-block: 1.5rem; flex-wrap: wrap; }
 .mark { font: 600 1.5rem/1 var(--serif); text-decoration: none; letter-spacing: -.01em; }
+.mark img { display: block; height: 2.375rem; width: auto; }
 .top nav { display: flex; gap: 1.5rem; margin-right: auto; }
 .top nav a { text-decoration: none; padding: .5rem 0; color: var(--soft); }
 .top nav a:hover { color: var(--ink); }
@@ -232,3 +233,4 @@ dialog::backdrop { background: rgb(21 40 59 / .5); }
   .chosen { grid-template-columns: 5.5rem 1fr; gap: 1rem; } #add { margin-top: 1rem; } footer { margin-top: 3rem; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { transition: none !important; animation: none !important; } }
+@media (max-width: 26.5rem) { .mark img { height: 1.75rem; } .top { column-gap: .75rem; } .top .btn { padding-inline: .8rem; } }
