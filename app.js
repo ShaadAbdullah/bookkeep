@@ -1,0 +1,578 @@
+/* Screens and interactions. Each screen is a function that returns HTML;
+   clicks are handled in one place at the bottom through data-act attributes. */
+const $ = s => document.querySelector(s);
+const main = $('#main');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const STATUS = { want: 'Want to read', reading: 'Currently reading', read: 'Read' };
+const STATUS_SHORT = { ...STATUS, reading: 'Reading' };
+const FORMAT = { physical: 'Physical book', ebook: 'E-book', audiobook: 'Audiobook' };
+const CLOTH = ['blue', 'red', 'ochre', 'green', 'slate', 'plum', 'linen'];
+const thisYear = () => new Date().getFullYear();
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const hash = s => [...s].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7);
+const cloth = b => CLOTH[hash(b.title + b.author) % CLOTH.length];
+const asDate = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
+const longDate = iso => iso.length === 4 ? iso : asDate(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+const bookYear = b => (b.status === 'read' ? +b.finished.slice(0, 4) : b.status === 'reading' ? +b.started.slice(0, 4) : b.planYear) || null;
+const byline = b => [b.author, b.year].filter(Boolean).join(', ');
+
+let shelfYear = thisYear();
+let goalOpen = false;
+let datesOpen = false;
+let landed = '';           // a book that was just finished, so it can drop onto the shelf
+let focusNext = '';        // an element to focus once the next screen is drawn
+let filters = { q: '', status: '', format: '', year: '', sort: 'recent' };
+let lastPlace = '#/';       // the screen a book was opened from
+let editing = null;         // journal entry being edited
+const drafts = {};          // unsent journal text, kept per book
+
+function cover(b, size = 'M') {
+  return `<span class="cover cloth-${cloth(b)}" aria-hidden="true"${b.id ? ` data-cover="${b.id}"` : ''}><span class="cover-title">${esc(b.title)}</span><span class="cover-author">${esc(b.author)}</span>${b.cover ? `<img src="${BooksAPI.coverURL(b.cover, size)}" alt="" loading="lazy" draggable="false">` : ''}</span>`;
+}
+const options = (map, sel) => Object.entries(map).map(([v, l]) => `<option value="${esc(v)}"${String(sel) === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
+
+/* ---------- Shelves ----------
+   One shelf is used everywhere: this year, the planned pile and the lifetime bookshelf.
+   Books face the front so they can be read, and any of them can be dragged off. */
+function stand(b, note, extra = '') {
+  return `<li class="stand${landed === b.id ? ' landing' : ''}" data-book="${b.id}"><a href="#/book/${b.id}" draggable="false" aria-keyshortcuts="Delete" style="--tall:${142 + hash(b.title) % 21}px">${cover(b)}<strong>${esc(b.title)}</strong><span class="note">${esc(note)}</span></a>${extra}</li>`;
+}
+const shelfOf = (items, label, cls = '') => `<ol class="shelf ${cls}" data-shelf aria-label="${esc(label)}">${items}</ol>`;
+const monthOf = b => b.finished.length > 4 ? asDate(b.finished).toLocaleDateString(undefined, { month: 'long' }) : '';
+const dragHint = '<p class="drag-hint">To remove a book, drag it off the shelf<span class="by-touch"> (press and hold first)</span><span class="sr">, or focus it and press Delete</span>.</p>';
+
+function yearShelf(year) {
+  const books = Store.books.filter(b => b.status === 'read' && +b.finished.slice(0, 4) === year).sort((a, b) => a.finished.localeCompare(b.finished));
+  const goal = Store.goal(year), left = Math.max(0, goal - books.length);
+  const gaps = Array.from({ length: Math.min(left, 6) }, (_, i) => `<li class="stand gap"${i ? ' aria-hidden="true"' : ''}><i></i>${i ? '' : `<span class="note">Room for ${left} more</span>`}</li>`).join('');
+  return { count: books.length, goal, html: books.length || left ? shelfOf(books.map(b => stand(b, monthOf(b))).join('') + gaps, `Books read in ${year}`)
+    : `<div class="shelf-empty"><p>${year === thisYear() ? 'Nothing on the shelf yet. Books you finish this year will stand here.' : `No books finished in ${year}.`}</p></div>` };
+}
+
+function homeView() {
+  const now = thisYear();
+  if (!Store.books.length) return welcomeView();
+  const reading = Store.books.filter(b => b.status === 'reading').sort((a, b) => b.started.localeCompare(a.started));
+  // Books planned for an earlier year and never started carry over.
+  const planned = Store.books.filter(b => b.status === 'want' && b.planYear && b.planYear <= now);
+  const s = yearShelf(shelfYear);
+  const firstYear = Math.min(now, ...Store.books.filter(b => b.status === 'read' && b.finished).map(b => +b.finished.slice(0, 4)));
+  const reached = s.goal && s.count >= s.goal;
+  const goalText = s.goal ? (reached ? `You set out to read ${s.goal}, and you have.` : `${s.count} of the ${s.goal} you hoped to read.`) : '';
+  return `
+  <section class="year" aria-labelledby="page-title">
+    <div class="year-head">
+      <h1 id="page-title" tabindex="-1">${plural(s.count, 'book')} read in ${shelfYear}</h1>
+      ${firstYear < now ? `<div class="year-nav"><button class="link" id="y-prev" data-act="year" data-by="-1" ${shelfYear <= firstYear ? 'disabled' : ''}>Earlier year</button><button class="link" id="y-next" data-act="year" data-by="1" ${shelfYear >= now ? 'disabled' : ''}>Later year</button></div>` : ''}
+    </div>
+    ${s.html}
+    ${s.count ? dragHint : ''}
+    ${goalOpen ? `<form class="goal" data-form="goal"><label for="goal">Books you'd like to read in ${shelfYear}</label><input id="goal" name="goal" type="number" min="1" max="1000" inputmode="numeric" value="${s.goal || ''}"><button class="btn small">Save goal</button>${s.goal ? '<button type="button" class="link" data-act="clear-goal">Remove goal</button>' : ''}<button type="button" class="link" data-act="goal">Cancel</button></form>`
+      : `<p class="goal">${goalText} <button class="link" id="goal-btn" data-act="goal">${s.goal ? 'Change goal' : 'Set a goal for the year'}</button></p>`}
+  </section>
+  <section aria-labelledby="now-h">
+    <h2 id="now-h">Reading now</h2>
+    ${reading.length ? `<ul class="now">${reading.map(nowItem).join('')}</ul>` : `<p class="empty">You're between books. ${planned.length ? 'Pick one from the pile below.' : '<button class="link" data-act="open-add">Find your next one</button>'}</p>`}
+  </section>
+  <section aria-labelledby="plan-h">
+    <h2 id="plan-h">Planned for ${now}</h2>
+    ${planned.length ? shelfOf(planned.map(b => stand(b, b.author, `<button class="link" data-act="start" data-id="${b.id}" aria-label="Start reading ${esc(b.title)}">Start reading</button>`)).join(''), `Planned for ${now}`, 'with-action') : `<p class="empty">Nothing planned. When you add a book you want to read, you can plan it for this year.</p>`}
+  </section>`;
+}
+
+function nowItem(b) {
+  const last = b.entries[0];
+  return `<li><a class="now-cover" href="#/book/${b.id}" tabindex="-1" aria-hidden="true">${cover(b, 'L')}</a>
+    <div><h3><a href="#/book/${b.id}">${esc(b.title)}</a></h3><p class="by">${esc(b.author)}</p>
+    ${progress(b)}
+    ${last ? `<blockquote class="last ${last.kind}"><p>${esc(last.text)}</p></blockquote>` : ''}
+    <p class="row"><a class="action" href="#/book/${b.id}" data-act="write" data-id="${b.id}">Write a note</a><button class="link" data-act="finish" data-id="${b.id}" aria-label="Finish ${esc(b.title)}">I finished it</button></p></div></li>`;
+}
+function progress(b) {
+  const box = `<input id="p-${b.id}" type="number" inputmode="numeric" min="0" max="${b.pages || 50000}" value="${b.page}" data-change="page" data-id="${b.id}">`;
+  if (!b.pages) return `<div class="progress"><label for="p-${b.id}">On page</label> ${box}</div>`;
+  return `<div class="progress"><input class="track" id="s-${b.id}" type="range" min="0" max="${b.pages}" value="${b.page}" style="--at:${b.page / b.pages * 100}%" data-input="track" data-change="page" data-id="${b.id}" aria-label="Page reached in ${esc(b.title)}"><label for="p-${b.id}">Page</label> ${box} <span>of ${b.pages}</span></div>`;
+}
+function welcomeView() {
+  const titles = ['Emma/Jane Austen', 'Persuasion/Jane Austen', 'Bleak House/Charles Dickens', 'Kim/Rudyard Kipling', 'Dracula/Bram Stoker', 'Walden/Henry David Thoreau', 'Middlemarch/George Eliot', 'Gora/Rabindranath Tagore'].map(t => t.split('/'));
+  return `<section class="welcome"><h1 id="page-title" tabindex="-1">Keep the books you read, and what you thought of them</h1>
+  <p>Add the book you're reading now. Bookkeep fills in the cover and the details, and you write the rest.</p>
+  <p class="row"><button class="btn" data-act="open-add">Add your first book</button><a class="action" href="?demo">Look around a sample library</a></p>
+  <ul class="shelf decor" aria-hidden="true">${titles.map(([title, author]) => `<li class="stand"><span style="--tall:${142 + hash(title) % 21}px">${cover({ title, author })}</span></li>`).join('')}</ul></section>`;
+}
+
+/* ---------- My bookshelf: everything ever read ---------- */
+function bookshelfView() {
+  const read = Store.books.filter(b => b.status === 'read');
+  const years = new Map();
+  [...read].sort((a, b) => b.finished.localeCompare(a.finished)).forEach(b => { const y = b.finished.slice(0, 4); years.set(y, [...(years.get(y) || []), b]); });
+  const first = [...years.keys()].filter(Boolean).pop();
+  return `<div class="year-head shelf-top"><div><h1 id="page-title" tabindex="-1">My bookshelf</h1>
+    <p class="by">${read.length ? `${plural(read.length, 'book')} read${first ? `, going back to ${first}` : ''}` : 'Every book you have ever read'}</p></div>
+    <button class="btn quiet" data-act="open-past">Add books you've read</button></div>
+  ${read.length ? [...years].map(([y, list]) => `<section class="shelf-year"><h2>${y || 'Some time ago'}</h2>${shelfOf(list.map(b => stand(b, b.author)).join(''), y ? `Read in ${y}` : 'Read, year not known')}</section>`).join('') + dragHint
+    : `<div class="shelf-empty"><p>Start with the books you remember best. You can add a year for each one, or leave it out.</p></div>`}`;
+}
+
+/* ---------- Library ---------- */
+function libraryView() {
+  const years = [...new Set(Store.books.map(bookYear).filter(Boolean))].sort((a, b) => b - a);
+  if (filters.year && !years.includes(+filters.year)) filters.year = '';
+  return `<h1 id="page-title" tabindex="-1">All books</h1>
+  <form class="filters" data-form="none" role="search">
+    <div class="f-search"><label for="f-q">Search your books</label><input id="f-q" type="search" data-filter="q" value="${esc(filters.q)}" placeholder="Title, author or something you wrote"></div>
+    <div><label for="f-status">Status</label><select id="f-status" data-filter="status">${options({ '': 'All', ...STATUS }, filters.status)}</select></div>
+    <div><label for="f-format">Format</label><select id="f-format" data-filter="format">${options({ '': 'All', ...FORMAT }, filters.format)}</select></div>
+    <div><label for="f-year">Year</label><select id="f-year" data-filter="year"><option value="">All</option>${years.map(y => `<option${+filters.year === y ? ' selected' : ''}>${y}</option>`).join('')}</select></div>
+    <div><label for="f-sort">Sort by</label><select id="f-sort" data-filter="sort">${options({ recent: 'Newest first', title: 'Title', author: 'Author', rating: 'Rating' }, filters.sort)}</select></div>
+  </form><div id="results">${libraryResults()}</div>`;
+}
+function libraryResults() {
+  if (!Store.books.length) return `<p class="empty">Your library is empty. <button class="link" data-act="open-add">Add a book</button></p>`;
+  const q = filters.q.trim().toLowerCase();
+  const when = b => b.finished || b.started || b.added;
+  const sorts = { recent: (a, b) => when(b).localeCompare(when(a)), title: (a, b) => a.title.localeCompare(b.title), author: (a, b) => a.author.localeCompare(b.author), rating: (a, b) => b.rating - a.rating };
+  const list = Store.books.filter(b =>
+    (!q || [b.title, b.author, b.thoughts, ...b.entries.map(e => e.text)].join('\n').toLowerCase().includes(q)) &&
+    (!filters.status || b.status === filters.status) && (!filters.format || b.format === filters.format) &&
+    (!filters.year || bookYear(b) === +filters.year)).sort(sorts[filters.sort]);
+  if (!list.length) return `<p class="empty" role="status">No books match. <button class="link" data-act="clear-filters">Clear filters</button></p>`;
+  const groups = filters.status || filters.sort !== 'recent' ? [['', list]] : ['reading', 'want', 'read'].map(s => [s, list.filter(b => b.status === s)]).filter(g => g[1].length);
+  return `<p class="count" role="status">${plural(list.length, 'book')}</p>` + groups.map(([s, bs]) => `<section class="group">${s ? `<h2>${STATUS[s]}</h2>` : ''}<ul class="grid">${bs.map(b => `<li><a href="#/book/${b.id}">${cover(b)}<strong>${esc(b.title)}</strong><span>${esc(b.author)}</span>${b.rating ? `<span class="stars" role="img" aria-label="Rated ${b.rating} out of 5">${'★'.repeat(b.rating)}</span>` : ''}</a></li>`).join('')}</ul></section>`).join('');
+}
+
+/* ---------- One book ---------- */
+const ICON = {
+  physical: '<path d="M5 4h6a2 2 0 0 1 1 .6A2 2 0 0 1 13 4h6v15h-6a1 1 0 0 0-1 1 1 1 0 0 0-1-1H5zM12 5v14"/>',
+  ebook: '<rect x="6" y="3" width="12" height="18" rx="1.5"/><path d="M9 7h6M9 10h6M9 13h4"/>',
+  audiobook: '<path d="M5 15v-3a7 7 0 0 1 14 0v3"/><rect x="4" y="14" width="4" height="6" rx="1"/><rect x="16" y="14" width="4" height="6" rx="1"/>',
+};
+const icon = f => `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">${ICON[f]}</svg>`;
+function choices(name, map, value, id, pic) {
+  return `<fieldset class="seg"><legend class="sr">${name}</legend>${Object.entries(map).map(([v, l]) => `<label><input type="radio" id="${name}-${v}" name="${name}" value="${v}" data-change="${name.toLowerCase()}" data-id="${id}"${v === value ? ' checked' : ''}><span>${pic ? icon(v) : ''}${l}</span></label>`).join('')}</fieldset>`;
+}
+function dates(b) {
+  if (b.status === 'want') return '';
+  if (datesOpen) {
+    const exact = b.finished.length > 4 ? b.finished : '';
+    return `<div class="dates"><label for="started">Started</label><input type="date" id="started" data-change="started" data-id="${b.id}" value="${b.started}" max="${Store.today()}">
+      ${b.status === 'read' ? `<label for="finished">Finished</label><input type="date" id="finished" data-change="finished" data-id="${b.id}" value="${exact}" max="${Store.today()}"><label for="fin-year">Or just the year</label><input type="number" id="fin-year" data-change="fin-year" data-id="${b.id}" value="${exact ? '' : b.finished}" min="1900" max="${thisYear()}" inputmode="numeric">` : ''}
+      <button class="link" id="dates-btn" data-act="dates">Done</button></div>`;
+  }
+  const said = [b.started && `Started ${longDate(b.started)}`, b.status === 'read' && (b.finished ? `Finished ${b.finished.length === 4 ? 'in ' : ''}${longDate(b.finished)}` : 'Finished some time ago')].filter(Boolean);
+  return `<p class="said">${said.join('<br>')} <button class="link" id="dates-btn" data-act="dates">${said.length ? 'Change' : 'Add a start date'}</button></p>`;
+}
+const PROMPT = { note: 'Write down a thought while you have it', passage: 'Copy out a passage you want to keep' };
+function bookView(b) {
+  const now = thisYear(), d = drafts[b.id] || { text: '', kind: 'note', page: '' };
+  const planned = b.planYear && b.planYear <= now;
+  return `<article class="book">
+  <aside>
+    ${cover(b, 'L')}
+    ${choices('Status', STATUS_SHORT, b.status, b.id)}
+    ${b.status === 'reading' ? progress(b) : ''}
+    ${b.status === 'want' ? `<label class="check"><input type="checkbox" id="plan" data-change="plan" data-id="${b.id}"${planned ? ' checked' : ''}> Planned for ${now}</label>` : ''}
+    ${dates(b)}
+    ${choices('Format', { physical: 'Print', ebook: 'E-book', audiobook: 'Audio' }, b.format, b.id, true)}
+  </aside>
+  <div class="pages">
+    <header><h1 id="page-title" tabindex="-1">${esc(b.title)}</h1>
+    <p class="by">${esc(b.author)}</p>
+    <p class="facts">${[b.year && `First published ${b.year}`, b.publisher && esc(b.publisher), b.pages && plural(b.pages, 'page')].filter(Boolean).join('. ')}</p>
+    <fieldset class="rating"><legend class="sr">Your rating</legend>${[1, 2, 3, 4, 5].map(n => `<label class="${n <= b.rating ? 'on' : ''}"><input type="radio" name="rating" id="r${n}" value="${n}" data-change="rating" data-id="${b.id}"${n === b.rating ? ' checked' : ''}><span aria-hidden="true">★</span><span class="sr">${plural(n, 'star')}</span></label>`).join('')}${b.rating ? `<button type="button" class="link" data-act="unrate" data-id="${b.id}">Clear</button>` : '<span class="rate-me">Rate it</span>'}</fieldset>
+    <details id="about"${b.description ? '' : ' hidden'}><summary>About this book</summary><p id="about-text">${esc(b.description)}</p></details></header>
+    <section><h2><label for="thoughts">What you thought</label></h2>
+      <textarea id="thoughts" class="write ruled" data-input="thoughts" data-id="${b.id}" rows="3" placeholder="Did you like it? Would you hand it to a friend?">${esc(b.thoughts)}</textarea><p class="saved" id="saved" role="status"></p></section>
+    <section><h2 id="journal-h">Journal</h2>
+      <form class="composer${d.text ? ' open' : ''}" data-form="entry" data-id="${b.id}" data-kind="${d.kind}">
+        <label class="sr" for="entry">New journal entry</label>
+        <textarea id="entry" class="write" data-input="draft" data-id="${b.id}" rows="1" placeholder="${PROMPT[d.kind]}">${esc(d.text)}</textarea>
+        <div class="row"><fieldset class="kinds"><legend class="sr">Kind of entry</legend>${[['note', 'Note'], ['passage', 'Passage']].map(([v, l]) => `<label><input type="radio" name="kind" id="kind-${v}" value="${v}" data-input="draft" data-id="${b.id}"${d.kind === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>
+        <label class="inline" for="at">Page</label><input id="at" type="number" min="1" max="50000" inputmode="numeric" data-input="draft" data-id="${b.id}" value="${esc(d.page)}"><button class="btn small">Add to journal</button></div>
+      </form>
+      ${b.entries.length ? `<ol class="entries">${b.entries.map(e => entry(b, e)).join('')}</ol>` : ''}
+    </section>
+    <p class="remove"><button class="link danger" data-act="remove" data-id="${b.id}">Remove this book</button></p>
+  </div></article>`;
+}
+// Books added in bulk, or from the sample, get their description the first time they're opened.
+const asked = new Set();
+function describe(b) {
+  if (!b.key || b.description || asked.has(b.id)) return;
+  asked.add(b.id);
+  BooksAPI.description(b.key).then(t => {
+    if (!t || !Store.book(b.id)) return;
+    Store.update(b.id, { description: t });
+    if (location.hash === '#/book/' + b.id && $('#about')) { $('#about-text').textContent = t; $('#about').hidden = false; }
+  }, () => asked.delete(b.id));
+}
+function entry(b, e) {
+  if (editing === e.id) return `<li><form data-form="edit-entry" data-id="${b.id}" data-entry="${e.id}"><label class="sr" for="edit-text">Edit entry</label><textarea id="edit-text" class="write" rows="4">${esc(e.text)}</textarea><div class="row"><button class="btn small">Save changes</button><button type="button" class="link" data-act="cancel-edit">Cancel</button></div></form></li>`;
+  return `<li class="${e.kind}"><p class="when"><time datetime="${e.date}">${longDate(e.date)}</time>${e.page ? `, page ${e.page}` : ''}</p><${e.kind === 'passage' ? 'blockquote' : 'div'} class="text">${esc(e.text)}</${e.kind === 'passage' ? 'blockquote' : 'div'}><p class="row"><button class="link" data-act="edit-entry" data-entry="${e.id}">Edit</button><button class="link" data-act="remove-entry" data-id="${b.id}" data-entry="${e.id}">Delete</button></p></li>`;
+}
+
+/* ---------- Routing ---------- */
+let firstRender = true, shown = '';
+const scrolls = {};
+function render(keep = false) {
+  const [, route = '', id = ''] = (location.hash || '#/').split('/');
+  const el0 = keep && document.activeElement, active = el0 ? el0.id : '';
+  const caret = el0 && el0.matches('textarea') ? [el0.selectionStart, el0.selectionEnd] : null;
+  const y = window.scrollY;
+  if (!keep && shown) { scrolls[shown] = y; if (!shown.startsWith('#/book/')) lastPlace = shown; }
+  let title = 'Bookkeep', nav = 'home', b = null;
+  if (route === 'library') { main.innerHTML = libraryView(); title = 'All books, Bookkeep'; nav = 'library'; }
+  else if (route === 'bookshelf') { main.innerHTML = bookshelfView(); title = 'My bookshelf, Bookkeep'; nav = 'bookshelf'; }
+  else if (route === 'book') {
+    b = Store.book(id); nav = '';
+    main.innerHTML = b ? bookView(b) : `<h1 id="page-title" tabindex="-1">That book isn't here</h1><p class="empty">It may have been removed. <a href="#/library">See all your books</a></p>`;
+    title = (b ? b.title : 'Not found') + ', Bookkeep';
+  } else main.innerHTML = homeView();
+  document.title = title;
+  document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === nav ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  accountBits();
+  main.querySelectorAll('textarea.write').forEach(grow);
+  if (keep) {
+    const el = active && document.getElementById(active);
+    if (el) { el.focus({ preventScroll: true }); if (caret && el.matches('textarea')) el.setSelectionRange(...caret); }
+    window.scrollTo(0, y);
+  } else {
+    // Coming back from a book returns you to the same spot on the shelf.
+    window.scrollTo(0, shown.startsWith('#/book/') && !b ? scrolls[location.hash || '#/'] || 0 : 0);
+    if (!firstRender) { const h = $('#page-title'); if (h) h.focus({ preventScroll: true }); }
+  }
+  if (focusNext) { const el = document.getElementById(focusNext); focusNext = ''; if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center' }); } }
+  firstRender = false; shown = location.hash || '#/'; landed = '';
+  if (b) describe(b);
+}
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+// Changing screens: the book you picked travels from the shelf to its page and back.
+function go() {
+  if (!document.startViewTransition || calm.matches || document.hidden) return render();
+  const id = [location.hash, shown].map(h => (h.match(/^#\/book\/([\w-]+)$/) || [])[1]).find(Boolean);
+  const pick = () => id ? main.querySelector(`[data-cover="${id}"]`) : null;
+  const from = pick(); let to = null;
+  if (from) from.style.viewTransitionName = 'book';
+  const t = document.startViewTransition(() => { render(); to = pick(); if (to) to.style.viewTransitionName = 'book'; });
+  t.ready.catch(() => {});
+  t.finished.catch(() => {}).then(() => { if (to) to.style.viewTransitionName = ''; });
+}
+const grow = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; };
+
+let toastTimer;
+// A message at the bottom, sometimes with something to press, such as Undo.
+function toast(text, label, act) {
+  const t = $('#toast'); t.textContent = text;
+  if (label) { const btn = document.createElement('button'); btn.className = 'link'; btn.textContent = label; btn.onclick = () => { t.classList.remove('show'); act(); }; t.append(' ', btn); }
+  t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), label ? 9000 : 3200);
+}
+function removeBook(id) {
+  const b = Store.book(id); if (!b) return;
+  const undo = Store.remove(id);
+  toast(`Removed ${b.title}.`, 'Undo', () => { undo(); landed = id; render(true); });
+}
+function finishBook(id) {
+  const b = Store.setStatus(id, 'read'); if (!b) return;
+  landed = id; shelfYear = thisYear();
+  if ((location.hash || '#/') === '#/') { render(true); const li = main.querySelector('.landing'); if (li) li.scrollIntoView({ block: 'center', behavior: calm.matches ? 'auto' : 'smooth' }); }
+  else render(true);
+  toast(`${b.title} is on your shelf.`, 'Write about it', () => { focusNext = 'thoughts'; if (location.hash === '#/book/' + id) render(true); else location.hash = '#/book/' + id; });
+}
+function ask(text, yes) {
+  const d = $('#ask'); $('#ask-text').textContent = text; $('#ask-yes').textContent = yes; d.returnValue = 'no'; d.showModal();
+  return new Promise(ok => d.addEventListener('close', () => ok(d.returnValue === 'yes'), { once: true }));
+}
+
+/* ---------- Add a book ---------- */
+const addBox = $('#add'), addBody = $('#add-body');
+let found = [], chosen = null, lookup = null, typing;
+let past = false;          // adding several books read long ago
+function openAdd(isPast) {
+  past = isPast === true; chosen = null; found = [];
+  addBody.innerHTML = `<div class="add-head"><h2 id="add-title">${past ? "Add books you've read" : 'Add a book'}</h2><button class="link" data-act="close-add">${past ? 'Done' : 'Close'}</button></div>
+    ${past ? `<p class="past-year"><label for="past-year">Year you read them</label> <input id="past-year" type="number" min="1900" max="${thisYear()}" inputmode="numeric"> <span class="hint">Leave empty if you don't remember</span></p>` : ''}
+    <label class="sr" for="add-q">Title or author</label><input id="add-q" type="search" autocomplete="off" placeholder="Title or author" autofocus>
+    <div id="add-results"><p class="hint">Start typing and matching books will appear here.</p></div>`;
+  if (!addBox.open) addBox.showModal();
+  $('#add-q').focus();
+}
+const manualLink = `<p class="hint">Can't find it? <button class="link" data-act="manual">Add it by hand</button></p>`;
+function searchSoon(q) {
+  clearTimeout(typing); if (lookup) lookup.abort();
+  const box = $('#add-results');
+  if (q.trim().length < 3) { found = []; box.innerHTML = '<p class="hint">Start typing and matching books will appear here.</p>'; return; }
+  box.setAttribute('aria-busy', 'true');
+  if (!found.length) box.innerHTML = '<p class="hint" role="status">Looking for books...</p>';
+  typing = setTimeout(() => runSearch(q.trim()), 450);
+}
+async function runSearch(q) {
+  const mine = lookup = new AbortController();
+  const timer = setTimeout(() => mine.abort('slow'), 15000);
+  const box = () => $('#add-results');
+  try {
+    const res = await BooksAPI.search(q, mine.signal);
+    if (lookup !== mine || !box()) return;
+    found = res;
+    box().innerHTML = (found.length ? `<p class="sr" role="status">${plural(found.length, 'result')}</p><ul class="found">${found.map((b, i) => {
+      const own = Store.books.find(x => x.key && x.key === b.key);
+      return `<li><button data-act="${own ? (past ? 'none' : 'go-own') : past ? 'add-past' : 'choose'}" data-i="${i}" ${own ? `data-id="${own.id}"` : ''}>${cover(b)}<span><strong>${esc(b.title)}</strong><span>${esc(byline(b))}</span>${b.publisher ? `<span class="dim">${esc(b.publisher)}</span>` : ''}${own ? `<span class="own">${past && own.status !== 'read' ? `Already in your books as "${STATUS[own.status].toLowerCase()}"` : 'Already in your books'}</span>` : ''}</span></button></li>`;
+    }).join('')}</ul>` : `<p class="hint" role="status">No books found for "${esc(q)}". Try fewer words, or just the author.</p>`) + manualLink;
+  } catch (e) {
+    if (lookup !== mine || !box() || (mine.signal.aborted && mine.signal.reason !== 'slow')) return;
+    found = [];
+    box().innerHTML = `<p class="hint" role="alert">${navigator.onLine === false ? "You're offline, so book search isn't available." : "Open Library didn't answer."} <button class="link" data-act="retry">Search again</button></p>${manualLink}`;
+  } finally { clearTimeout(timer); if (lookup === mine && box()) box().removeAttribute('aria-busy'); }
+}
+function addForm(b, manual) {
+  chosen = { ...b };
+  const now = thisYear();
+  addBody.innerHTML = `<div class="add-head"><h2 id="add-title">${manual ? 'Add a book by hand' : 'Add to your books'}</h2><button class="link" data-act="${past ? 'open-past' : 'open-add'}">Back to search</button></div>
+  <form data-form="add">
+    ${manual ? `<div class="stack"><label for="m-title">Title</label><input id="m-title" required maxlength="500"><label for="m-author">Author</label><input id="m-author" maxlength="500"><label for="m-pages">Pages, if you know</label><input id="m-pages" type="number" min="1" max="50000"></div>`
+      : `<div class="chosen">${cover(b, 'L')}<div><h3>${esc(b.title)}</h3><p class="by">${esc(byline(b))}</p><p class="facts">${[esc(b.publisher), b.pages && plural(b.pages, 'page')].filter(Boolean).join('. ')}</p><p class="desc" id="add-desc">Fetching the description...</p></div></div>`}
+    <fieldset class="choices"><legend>Status</legend>${Object.entries(STATUS).map(([v, l]) => `<label><input type="radio" name="status" value="${v}"${v === (past ? 'read' : 'want') ? ' checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>
+    <fieldset class="choices"><legend>Format</legend>${Object.entries(FORMAT).map(([v, l]) => `<label><input type="radio" name="format" value="${v}"${v === 'physical' ? ' checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>
+    <p class="when-want"><label class="check"><input type="checkbox" name="plan" checked> Plan it for ${now}</label></p>
+    <p class="when-read"><label for="a-fin">Finished on</label> <input id="a-fin" name="finished" type="date" value="${past ? '' : Store.today()}" max="${Store.today()}"> <label for="a-year">or just the year</label> <input id="a-year" name="year" type="number" min="1900" max="${thisYear()}" inputmode="numeric"></p>
+    <button class="btn">Add book</button>
+  </form>`;
+  addBody.scrollTop = 0;
+  (manual ? $('#m-title') : addBody.querySelector('input[name=status]:checked')).focus();
+  if (!manual) {
+    const mine = chosen;
+    const show = t => { if (chosen === mine && $('#add-desc')) { mine.description = t; $('#add-desc').textContent = t || 'No description available.'; } };
+    BooksAPI.description(b.key).then(show, () => show(''));
+  }
+}
+
+/* ---------- Events ---------- */
+const actions = {
+  skip(el, e) { e.preventDefault(); const h = $('#page-title'); if (h) h.focus(); },
+  'open-add': () => openAdd(),
+  'open-past': () => openAdd(true),
+  'add-past': el => {
+    const b = found[+el.dataset.i]; if (!b) return;
+    const y = $('#past-year'); if (!y.checkValidity()) return y.reportValidity();
+    Store.add({ ...b, status: 'read', finished: y.value, page: b.pages });
+    el.dataset.act = 'none'; el.classList.add('added');
+    el.lastElementChild.insertAdjacentHTML('beforeend', `<span class="own" role="status">Added${y.value ? ' to ' + esc(y.value) : ''}</span>`);
+    render(true);
+  },
+  dates: () => { datesOpen = !datesOpen; render(true); if (datesOpen) $('#started').focus(); },
+  account: () => openAccount(),
+  'close-account': () => $('#account').close(),
+  'google': el => { el.disabled = true; Cloud.signIn().finally(() => { el.disabled = false; }); },
+  'sign-out': async () => {
+    $('#account').close();
+    if (!(await Cloud.flush()) && !(await ask("Some changes haven't reached your account yet. If you sign out now, they'll be lost.", 'Sign out anyway'))) return;
+    await Cloud.signOut(); toast('Signed out'); location.hash = '#/';
+  },
+  'delete-account': async () => {
+    $('#account').close();
+    if (!(await ask('Delete your account? Every book, note and goal in it will be gone for good. Save a backup first if you want a copy.', 'Delete account'))) return;
+    if (await Cloud.deleteAccount()) { toast('Account deleted'); location.hash = '#/'; } else toast("Your account couldn't be deleted. Check your connection and try again.");
+  },
+  'close-add': () => addBox.close(),
+  choose: el => { const b = found[+el.dataset.i]; if (b) addForm(b); },
+  'go-own': el => { addBox.close(); location.hash = '#/book/' + el.dataset.id; },
+  manual: () => addForm({ title: '', author: '' }, true),
+  retry: () => { $('#add-results').innerHTML = '<p class="hint" role="status">Looking for books...</p>'; runSearch($('#add-q').value.trim()); },
+  year: el => { shelfYear += +el.dataset.by; goalOpen = false; render(true); },
+  goal: () => { goalOpen = !goalOpen; render(true); const f = goalOpen ? $('#goal') : $('#goal-btn'); if (f) f.focus(); },
+  'clear-goal': () => { Store.setGoal(shelfYear, 0); goalOpen = false; render(true); $('#goal-btn').focus(); },
+  start: el => { const b = Store.setStatus(el.dataset.id, 'reading'); render(true); toast(`Started ${b.title}`); },
+  finish: el => finishBook(el.dataset.id),
+  write: (el, e) => { e.preventDefault(); focusNext = 'entry'; location.hash = '#/book/' + el.dataset.id; },
+  unrate: el => { Store.update(el.dataset.id, { rating: 0 }); render(true); $('#r1').focus({ preventScroll: true }); },
+  'edit-entry': el => { editing = el.dataset.entry; render(true); $('#edit-text').focus(); },
+  'cancel-edit': () => { editing = null; render(true); },
+  'remove-entry': el => { const undo = Store.removeEntry(el.dataset.id, el.dataset.entry); render(true); toast('Entry deleted.', 'Undo', () => { undo(); render(true); }); },
+  remove: el => { removeBook(el.dataset.id); location.hash = lastPlace; },
+  'clear-filters': () => { filters = { q: '', status: '', format: '', year: '', sort: filters.sort }; render(true); $('#f-q').focus(); },
+  export: () => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Store.exportText()], { type: 'application/json' }));
+    a.download = `bookkeep-${Store.today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Backup saved');
+  },
+  import: () => $('#import-file').click(),
+};
+document.addEventListener('click', e => {
+  if (e.target === addBox) return addBox.close();
+  const el = e.target.closest('[data-act]');
+  if (el && actions[el.dataset.act]) actions[el.dataset.act](el, e);
+});
+addBox.addEventListener('close', () => { clearTimeout(typing); if (lookup) lookup.abort(); lookup = null; chosen = null; });
+
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.matches('textarea.write')) grow(t);
+  if (t.id === 'add-q') return searchSoon(t.value);
+  if (t.dataset.filter) { filters[t.dataset.filter] = t.value; $('#results').innerHTML = libraryResults(); return; }
+  if (t.dataset.input === 'thoughts') { Store.update(t.dataset.id, { thoughts: t.value }); clearTimeout(t._s); t._s = setTimeout(() => { if ($('#saved')) $('#saved').textContent = 'Saved'; }, 500); $('#saved').textContent = ''; }
+  if (t.dataset.input === 'track') { const n = $('#p-' + t.dataset.id); n.value = t.value; t.style.setProperty('--at', t.value / t.max * 100 + '%'); }
+  if (t.dataset.input === 'draft') {
+    const f = t.form, kind = f.elements.kind.value; f.dataset.kind = kind; 
+    drafts[t.dataset.id] = { text: $('#entry').value, kind, page: $('#at').value }; $('#entry').placeholder = PROMPT[kind];
+  }
+});
+
+// The journal box opens when you go to write and stays open, so nothing jumps under the pointer.
+document.addEventListener('focusin', e => { if (e.target.id === 'entry') e.target.form.classList.add('open'); });
+document.addEventListener('change', async e => {
+  const t = e.target, id = t.dataset.id;
+  if (t.id === 'import-file') return restore(t);
+  switch (t.dataset.change) {
+    case 'status': if (t.value === 'read') return finishBook(id); Store.setStatus(id, t.value); break;
+    case 'format': Store.update(id, { format: t.value }); break;
+    case 'rating': Store.update(id, { rating: +t.value }); break;
+    case 'plan': Store.update(id, { planYear: t.checked ? thisYear() : null }); break;
+    case 'started': case 'finished': {
+      const b = Store.book(id), next = { started: b.started, finished: b.finished, [t.dataset.change]: t.value };
+      if (next.started && next.finished && next.started.slice(0, next.finished.length) > next.finished) { toast("The start date can't be after the finish date"); t.value = b[t.dataset.change]; return; }
+      if (t.id === 'finished' && t.value) $('#fin-year').value = '';
+      Store.update(id, next); return;   // no redraw, so the date picker keeps its place
+    }
+    case 'fin-year': if (!t.checkValidity()) return t.reportValidity(); Store.update(id, { finished: t.value }); if (t.value) $('#finished').value = ''; return;
+    case 'page': { const b = Store.book(id); Store.update(id, { page: Math.min(b.pages || 50000, Math.max(0, +t.value || 0)) });
+      if (b.pages && Store.book(id).page === b.pages) toast("That's the last page.", 'I finished it', () => finishBook(id));
+      break; }
+    default: return;
+  }
+  render(true);
+});
+
+document.addEventListener('submit', e => {
+  const f = e.target, kind = f.dataset.form;
+  if (!kind) return;
+  e.preventDefault();
+  if (kind === 'goal') { Store.setGoal(shelfYear, $('#goal').value); goalOpen = false; render(true); $('#goal-btn').focus(); }
+  if (kind === 'entry') {
+    const text = $('#entry').value.trim();
+    if (!text) { $('#entry').focus(); return; }
+    Store.addEntry(f.dataset.id, { text, kind: f.elements.kind.value, page: $('#at').value });
+    delete drafts[f.dataset.id]; render(true); $('#entry').focus({ preventScroll: true }); toast('Added to journal');
+  }
+  if (kind === 'edit-entry') { const text = $('#edit-text').value.trim(); if (text) Store.editEntry(f.dataset.id, f.dataset.entry, { text }); editing = null; render(true); }
+  if (kind === 'add') {
+    const d = new FormData(f), status = d.get('status');
+    if ($('#m-title')) {
+      if (!$('#m-title').value.trim()) { $('#m-title').focus(); return; }
+      Object.assign(chosen, { title: $('#m-title').value, author: $('#m-author').value, pages: $('#m-pages').value });
+    }
+    const b = Store.add({ ...chosen, status, format: d.get('format'), planYear: status === 'want' && d.get('plan') ? thisYear() : null,
+      started: status === 'reading' ? Store.today() : '', finished: status === 'read' ? d.get('year') || d.get('finished') : '', page: status === 'read' ? chosen.pages : 0 });
+    addBox.close(); toast(`Added ${b.title}`);
+    if (location.hash === '#/book/' + b.id) render(); else location.hash = '#/book/' + b.id;
+  }
+});
+
+async function restore(input) {
+  const file = input.files[0]; input.value = '';
+  if (!file) return;
+  let next;
+  try { next = Store.parse(await file.text()); } catch { return toast("That file isn't a Bookkeep backup"); }
+  if (await ask(`Replace this library with the ${plural(next.books.length, 'book')} in the backup?`, 'Replace library')) { if (Store.replace(next)) toast('Library restored'); render(); }
+}
+
+// Covers that fail to load fall back to the typeset cloth cover underneath.
+document.addEventListener('error', e => { if (e.target.matches && e.target.matches('.cover img')) e.target.remove(); }, true);
+window.addEventListener('hashchange', () => { editing = null; goalOpen = false; datesOpen = false; if (addBox.open) addBox.close(); go(); });
+window.addEventListener('storage', e => { if (e.key === Store.key) { Store.load(); if (!editing) render(true); } });
+
+/* ---------- Dragging a book off a shelf ----------
+   Mouse: drag. Touch: press and hold, then drag, so ordinary scrolling still works.
+   Keyboard: focus the book and press Delete. All three can be undone. */
+const edge = 30;
+let hold = null, justDragged = false;
+function lift(p) {
+  const c = hold.li.querySelector('.cover'), box = c.getBoundingClientRect();
+  const g = c.cloneNode(true);
+  g.classList.add('carried'); g.removeAttribute('data-cover');
+  Object.assign(g.style, { width: box.width + 'px', height: box.height + 'px', left: box.left + 'px', top: box.top + 'px' });
+  document.body.append(g);
+  Object.assign(hold, { lifted: true, ghost: g, dx: p.x - hold.x, dy: p.y - hold.y });
+  hold.li.classList.add('away'); document.body.classList.add('dragging');
+  if (hold.touch && navigator.vibrate) navigator.vibrate(10);
+  move(p);
+}
+function move(p) {
+  const x = p.x - hold.x, y = p.y - hold.y, r = hold.shelf.getBoundingClientRect();
+  hold.off = p.x < r.left - edge || p.x > r.right + edge || p.y < r.top - edge || p.y > r.bottom + edge;
+  hold.ghost.style.transform = `translate(${x}px, ${y}px) rotate(${hold.off ? 7 : -2}deg)`;
+  hold.shelf.classList.toggle('leaving', hold.off);
+  const tip = $('#drag-tip'); tip.hidden = false; tip.textContent = hold.off ? 'Let go to remove' : 'Drag it off the shelf';
+  tip.classList.toggle('off', hold.off);
+  tip.style.transform = `translate(${Math.min(innerWidth - 170, Math.max(8, p.x + 18))}px, ${Math.max(8, p.y - 44)}px)`;
+}
+function drop(cancel) {
+  const h = hold; hold = null; if (!h) return;
+  clearTimeout(h.timer); if (!h.lifted) return;
+  justDragged = true; setTimeout(() => { justDragged = false; }, 50);
+  document.body.classList.remove('dragging'); h.shelf.classList.remove('leaving'); $('#drag-tip').hidden = true;
+  const gone = h.off && !cancel;
+  const end = () => { h.ghost.remove(); h.li.classList.remove('away'); };
+  if (gone) removeBook(h.id);
+  const a = h.ghost.animate(gone ? [{}, { transform: h.ghost.style.transform + ' translateY(140px) rotate(16deg)', opacity: 0 }] : [{}, { transform: 'none' }], { duration: calm.matches ? 0 : gone ? 320 : 180, easing: gone ? 'ease-in' : 'ease-out', fill: 'forwards' });
+  a.finished.then(end, end);
+  if (gone) render(true);
+}
+document.addEventListener('pointerdown', e => {
+  const li = e.target.closest('[data-shelf] .stand[data-book]');
+  if (!li || e.button || !e.isPrimary || e.target.closest('button')) return;
+  if (hold) drop(true);
+  const p = { x: e.clientX, y: e.clientY };
+  hold = { li, id: li.dataset.book, shelf: li.closest('[data-shelf]'), ...p, last: p, pointer: e.pointerId, touch: e.pointerType !== 'mouse' };
+  if (hold.touch) hold.timer = setTimeout(() => { if (hold && !hold.lifted) lift(hold.last); }, 380);
+});
+document.addEventListener('pointermove', e => {
+  if (!hold || e.pointerId !== hold.pointer) return;
+  const p = hold.last = { x: e.clientX, y: e.clientY };
+  if (hold.lifted) return move(p);
+  const far = Math.hypot(p.x - hold.x, p.y - hold.y);
+  if (hold.touch) { if (far > 10) drop(true); } else if (far > 6) lift(p);
+});
+document.addEventListener('pointerup', e => { if (hold && e.pointerId === hold.pointer) drop(); });
+document.addEventListener('pointercancel', e => { if (hold && e.pointerId === hold.pointer) drop(true); });
+document.addEventListener('touchmove', e => { if (hold && hold.lifted && e.cancelable) e.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', e => { if (hold && hold.touch) e.preventDefault(); });
+document.addEventListener('dragstart', e => { if (e.target.closest && e.target.closest('[data-shelf]')) e.preventDefault(); });
+document.addEventListener('click', e => { if (justDragged) { e.preventDefault(); e.stopPropagation(); } }, true);
+document.addEventListener('keydown', e => {
+  if (hold && hold.lifted && e.key === 'Escape') return drop(true);
+  const li = (e.key === 'Delete' || e.key === 'Backspace') && e.target.closest && e.target.closest('[data-shelf] .stand[data-book]');
+  if (!li || e.target.closest('button')) return;
+  e.preventDefault();
+  const near = li.nextElementSibling || li.previousElementSibling, next = near && near.dataset.book;
+  removeBook(li.dataset.book); render(true);
+  const el = (next && main.querySelector(`[data-book="${next}"] a`)) || $('#page-title'); if (el) el.focus();
+});
+
+/* ---------- Account ---------- */
+const syncText = () => ({ saving: 'Saving to your account...', saved: 'Saved to your account.', waiting: "Not saved to your account yet. It'll try again when you're back online." }[Cloud.state] || 'Saved to your account.');
+function accountBits() {
+  const btn = $('#account-btn'), who = Store.account;
+  btn.hidden = !(who || Cloud.open);
+  btn.textContent = who ? who.name.split(' ')[0] : 'Sign in';
+  btn.setAttribute('aria-label', who ? `Account, ${who.name}` : 'Sign in');
+  $('#where').textContent = Store.demo ? 'Nothing here is saved.' : who ? syncText() : 'Your library is stored in this browser only. Save a backup now and then.';
+  if ($('#sync-line')) $('#sync-line').textContent = syncText();
+}
+function openAccount() {
+  const who = Store.account, d = $('#account');
+  d.innerHTML = `<div class="add-head"><h2 id="account-title">${who ? esc(who.name) : 'Sign in to Bookkeep'}</h2><button class="link" data-act="close-account">Close</button></div>` + (who
+    ? `<p class="by">${esc(who.email)}</p><p id="sync-line" role="status">${syncText()}</p><p class="row"><button class="btn" data-act="sign-out">Sign out</button><button class="link danger" data-act="delete-account">Delete account</button></p>`
+    : `<p>Your books will follow you to any device. ${Store.books.length ? `The ${Store.books.length === 1 ? 'book' : Store.books.length + ' books'} in this browser will move into your account.` : ''}</p><p><button class="btn" data-act="google">Continue with Google</button></p><p class="hint">Bookkeep stores your name, email and library. Only you can see them in the app, and you can delete them at any time.</p>`);
+  d.showModal();
+}
+$('#account').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+Cloud.onTell = (what, detail) => {
+  if (what === 'state') accountBits();
+  if (what === 'library') { if ($('#account').open) $('#account').close(); if (!editing && !hold) render(true); }
+  if (what === 'moved') toast(`Moved ${plural(detail, 'book')} into your account`);
+  if (what === 'failed') toast(detail);
+};
+
+Store.onError = kind => toast(kind === 'save' ? "This browser wouldn't save that change. Save a backup so you don't lose it." : "Your saved library couldn't be read.");
+Store.load();
+if (Store.demo) { $('#demo-bar').hidden = false; $('#leave-demo').href = location.pathname; }
+render();
+Cloud.start();

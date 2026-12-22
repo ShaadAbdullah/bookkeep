@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bookkeep</title>
+<meta name="description" content="A quiet place to keep the books you read, the ones you are in the middle of, and what you thought of them.">
+<meta property="og:title" content="Bookkeep, a personal reading journal">
+<meta property="og:description" content="Keep the books you read and what you thought of them.">
+<meta name="theme-color" content="#E9EEF1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%231F3F5C' d='M4 5h8v22H4z'/%3E%3Cpath fill='%239E2B3F' d='M13 9h6v18h-6z'/%3E%3Cpath fill='%23C4932F' d='M20 4h8v23h-8z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main" data-act="skip">Skip to content</a>
+<div id="demo-bar" hidden>
+  <p>You're looking at a sample library. Change anything you like, it resets when you close the tab.</p>
+  <a id="leave-demo" href="./">Start your own</a>
+</div>
+<header class="top">
+  <a class="mark" href="#/">Bookkeep</a>
+  <nav aria-label="Main">
+    <a href="#/" data-nav="home">This year</a>
+    <a href="#/bookshelf" data-nav="bookshelf">My bookshelf</a>
+    <a href="#/library" data-nav="library">All books</a>
+  </nav>
+  <button class="link" id="account-btn" data-act="account" hidden>Sign in</button>
+  <button class="btn" data-act="open-add">Add a book</button>
+</header>
+<main id="main"></main>
+<footer>
+  <p id="where"></p>
+  <p class="foot-actions">
+    <button class="link" data-act="export">Save a backup</button>
+    <button class="link" data-act="import">Restore a backup</button>
+    <input type="file" id="import-file" accept="application/json,.json" hidden>
+    <a href="https://openlibrary.org" target="_blank" rel="noopener">Book data from Open Library</a>
+  </p>
+</footer>
+
+<dialog id="add" aria-labelledby="add-title"><div id="add-body"></div></dialog>
+<dialog id="ask" aria-labelledby="ask-text">
+  <form method="dialog">
+    <p id="ask-text"></p>
+    <div class="row"><button class="btn" value="yes" id="ask-yes"></button><button class="btn quiet" value="no">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="account" aria-labelledby="account-title"></dialog>
+<div id="drag-tip" aria-hidden="true" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript><p style="padding:2rem">Bookkeep needs JavaScript to run.</p></noscript>
+<script src="config.js"></script>
+<script src="store.js"></script>
+<script src="books-api.js"></script>
+<script src="sample.js"></script>
+<script src="cloud.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
