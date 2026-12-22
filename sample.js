@@ -44,14 +44,20 @@ function sampleLibrary() {
 }
 
 /* Books on the front page shelf: a new mix on every refresh, never repeating
-   a book from the visit before. To add one, put its Open Library cover number here. */
+   a book from the visit before. To add one, give its Open Library cover number and
+   work number, then the title, author, year and pages. */
 const FRONT_EXTRA = [
-  [10454740, 'One Hundred Years of Solitude', 'Gabriel García Márquez'], [2787359, 'The White Tiger', 'Aravind Adiga'],
-  [8348310, 'A Fine Balance', 'Rohinton Mistry'], [14635758, 'The Great Gatsby', 'F. Scott Fitzgerald'],
-  [9705237, 'Dune', 'Frank Herbert'], [12627263, 'Americanah', 'Chimamanda Ngozi Adichie'],
-  [15277502, 'The Kite Runner', 'Khaled Hosseini'], [15213474, 'Normal People', 'Sally Rooney'],
-  [15256044, 'Nineteen Eighty-Four', 'George Orwell'], [15268526, 'The Book Thief', 'Markus Zusak'],
-].map(([cover, title, author]) => ({ cover, title, author }));
+  [10454740, 'OL274505W', 'One Hundred Years of Solitude', 'Gabriel García Márquez', 1967, 432],
+  [2787359, 'OL9740815W', 'The White Tiger', 'Aravind Adiga', 2008, 304],
+  [8348310, 'OL2980902W', 'A Fine Balance', 'Rohinton Mistry', 1995, 719],
+  [14635758, 'OL468431W', 'The Great Gatsby', 'F. Scott Fitzgerald', 1925, 187],
+  [9705237, 'OL893414W', 'Dune', 'Frank Herbert', 1965, 604],
+  [12627263, 'OL16805415W', 'Americanah', 'Chimamanda Ngozi Adichie', 2013, 592],
+  [15277502, 'OL5781992W', 'The Kite Runner', 'Khaled Hosseini', 2003, 371],
+  [15213474, 'OL20150260W', 'Normal People', 'Sally Rooney', 2018, 304],
+  [15256044, 'OL1168083W', 'Nineteen Eighty-Four', 'George Orwell', 1949, 314],
+  [15268526, 'OL5819456W', 'The Book Thief', 'Markus Zusak', 2005, 556],
+].map(([cover, key, title, author, year, pages]) => ({ cover, key: '/works/' + key, title, author, year, pages }));
 
 const frontShelf = (() => {
   const count = 8, KEY = 'bookkeep.front';
@@ -63,7 +69,7 @@ const frontShelf = (() => {
     const plain = [8090214, 12752089];   // covers that look too bare for the front page
     const pool = [...sampleLibrary().books, ...FRONT_EXTRA].filter(b => !plain.includes(b.cover) && !last.includes(b.cover));
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-    picked = pool.slice(0, count).map(({ cover, title, author }) => ({ cover, title, author }));
+    picked = pool.slice(0, count).map(({ cover, key, title, author, year, pages }) => ({ cover, key, title, author, year, pages }));
     try { localStorage.setItem(KEY, JSON.stringify(picked.map(b => b.cover))); } catch (e) { /* storage is off */ }
     return picked;
   };

@@ -103,7 +103,13 @@ footer { padding-block: 2rem; margin-top: 5rem; color: var(--soft); font-size: .
 .goal { margin-top: .5rem; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; }
 .welcome { padding-top: clamp(2rem, 6vw, 4rem); }
 .welcome h1 { max-width: 17ch; } .welcome > p { max-width: 34rem; margin-top: 1.25rem; font-size: 1.1875rem; }
-.decor { margin-top: 3rem; --below: 1.5rem; grid-auto-rows: 0; grid-template-rows: var(--row); overflow: hidden; }
+.front { margin-top: 3rem; --below: 2.1rem; }
+.stand > button { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; }
+.stand > button:hover .cover, .stand > button:focus-visible .cover { transform: translateY(-9px) rotate(-1.2deg); box-shadow: 0 0 1px rgb(21 40 59 / .5), 7px 9px 14px -6px rgb(21 40 59 / .5); }
+.stand > button:active .cover { transform: translateY(-3px); }
+.stand > button:focus-visible { outline: 0; } .stand > button:focus-visible .cover { outline: 2px solid var(--red); outline-offset: 3px; }
+.welcome > .front-hint { margin-top: 0; font-size: 1rem; color: var(--soft); }
+#add-title:focus { outline: 0; }
 
 section + section { margin-top: 4rem; }
 
@@ -216,6 +222,7 @@ dialog::backdrop { background: rgb(21 40 59 / .5); }
 @media (max-width: 46rem) {
   .top { gap: .25rem 1rem; padding-block: 1rem; } .mark { margin-right: auto; } .top nav { order: 3; width: 100%; }
   .shelf { grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); } .stand { padding-inline: .3rem; } .stand strong { font-size: .9375rem; }
+  .front .stand:nth-child(n+7) { display: none; }
   .shelf-year { display: block; } .shelf-year h2 { padding: 0; } .shelf-year .shelf { margin-top: .25rem; }
   .book { display: flex; flex-direction: column; margin-inline: -.5rem; }
   .book aside { background: none; padding: 1.5rem 1.25rem 0; gap: 1.1rem; } .book aside > .cover { width: 9rem; } .book aside > * { max-width: none; }

@@ -22,7 +22,7 @@ let datesOpen = false;
 let landed = '';           // a book that was just finished, so it can drop onto the shelf
 let focusNext = '';        // an element to focus once the next screen is drawn
 let filters = { q: '', status: '', format: '', year: '', sort: 'recent' };
-let lastPlace = '#/';       // the screen a book was opened from
+let lastPlace = '#/year';       // the screen a book was opened from
 let editing = null;         // journal entry being edited
 const drafts = {};          // unsent journal text, kept per book
 
@@ -49,9 +49,8 @@ function yearShelf(year) {
     : `<div class="shelf-empty"><p>${year === thisYear() ? 'Nothing on the shelf yet. Books you finish this year will stand here.' : `No books finished in ${year}.`}</p></div>` };
 }
 
-function homeView() {
+function yearView() {
   const now = thisYear();
-  if (!Store.books.length) return welcomeView();
   const reading = Store.books.filter(b => b.status === 'reading').sort((a, b) => b.started.localeCompare(a.started));
   // Books planned for an earlier year and never started carry over.
   const planned = Store.books.filter(b => b.status === 'want' && b.planYear && b.planYear <= now);
@@ -62,7 +61,7 @@ function homeView() {
   return `
   <section class="year" aria-labelledby="page-title">
     <div class="year-head">
-      <h1 id="page-title" tabindex="-1">${plural(s.count, 'book')} read in ${shelfYear}</h1>
+      <h1 id="page-title" tabindex="-1">${s.count ? `${plural(s.count, 'book')} read in ${shelfYear}` : `Your reading in ${shelfYear}`}</h1>
       ${firstYear < now ? `<div class="year-nav"><button class="link" id="y-prev" data-act="year" data-by="-1" ${shelfYear <= firstYear ? 'disabled' : ''}>Earlier year</button><button class="link" id="y-next" data-act="year" data-by="1" ${shelfYear >= now ? 'disabled' : ''}>Later year</button></div>` : ''}
     </div>
     ${s.html}
@@ -93,11 +92,14 @@ function progress(b) {
   if (!b.pages) return `<div class="progress"><label for="p-${b.id}">On page</label> ${box}</div>`;
   return `<div class="progress"><input class="track" id="s-${b.id}" type="range" min="0" max="${b.pages}" value="${b.page}" style="--at:${b.page / b.pages * 100}%" data-input="track" data-change="page" data-id="${b.id}" aria-label="Page reached in ${esc(b.title)}"><label for="p-${b.id}">Page</label> ${box} <span>of ${b.pages}</span></div>`;
 }
-function welcomeView() {
+/* ---------- Front page: where everyone lands, signed in or not ---------- */
+function frontView() {
+  const any = Store.books.length > 0;
   return `<section class="welcome"><h1 id="page-title" tabindex="-1">Keep the books you read, and what you thought of them</h1>
-  <p>Add the book you're reading now. Bookkeep fills in the cover and the details, and you write the rest.</p>
-  <p class="row"><button class="btn" data-act="open-add">Add your first book</button><a class="action" href="?demo">Look around a sample library</a></p>
-  <ul class="shelf decor" aria-hidden="true">${frontShelf().map(b => `<li class="stand"><span style="--tall:${142 + hash(b.title) % 21}px">${cover(b)}</span></li>`).join('')}</ul></section>`;
+  <p>${any ? "Started something new, or just finished one? Add it here, and write down what you thought while it's fresh." : "Add the book you're reading now. Bookkeep fills in the cover and the details, and you write the rest."}</p>
+  <p class="row"><button class="btn" data-act="open-add">${any ? 'Add another book' : 'Add your first book'}</button>${any ? '<a class="action" href="#/year">See your books this year</a>' : '<a class="action" href="?demo#/year">Look around a sample library</a>'}</p>
+  <ul class="shelf front" aria-label="Books to explore">${frontShelf().map((b, i) => `<li class="stand"><button id="front-${i}" data-act="front" data-i="${i}" aria-label="${esc(b.title)} by ${esc(b.author)}" style="--tall:${142 + hash(b.title) % 21}px">${cover(b)}</button></li>`).join('')}</ul>
+  <p class="front-hint">Pick a cover to see what the book is about.</p></section>`;
 }
 
 /* ---------- My bookshelf: everything ever read ---------- */
@@ -219,14 +221,15 @@ function render(keep = false) {
   const caret = el0 && el0.matches('textarea') ? [el0.selectionStart, el0.selectionEnd] : null;
   const y = window.scrollY;
   if (!keep && shown) { scrolls[shown] = y; if (!shown.startsWith('#/book/')) lastPlace = shown; }
-  let title = 'Bookkeep', nav = 'home', b = null;
+  let title = 'Bookkeep', nav = '', b = null;
   if (route === 'library') { main.innerHTML = libraryView(); title = 'All books, Bookkeep'; nav = 'library'; }
   else if (route === 'bookshelf') { main.innerHTML = bookshelfView(); title = 'My bookshelf, Bookkeep'; nav = 'bookshelf'; }
   else if (route === 'book') {
     b = Store.book(id); nav = '';
     main.innerHTML = b ? bookView(b) : `<h1 id="page-title" tabindex="-1">That book isn't here</h1><p class="empty">It may have been removed. <a href="#/library">See all your books</a></p>`;
     title = (b ? b.title : 'Not found') + ', Bookkeep';
-  } else main.innerHTML = homeView();
+  } else if (route === 'year') { main.innerHTML = yearView(); title = 'This year, Bookkeep'; nav = 'year'; }
+  else main.innerHTML = frontView();
   document.title = title;
   document.querySelectorAll('[data-nav]').forEach(a => a.dataset.nav === nav ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   accountBits();
@@ -273,7 +276,7 @@ function removeBook(id) {
 function finishBook(id) {
   const b = Store.setStatus(id, 'read'); if (!b) return;
   landed = id; shelfYear = thisYear();
-  if ((location.hash || '#/') === '#/') { render(true); const li = main.querySelector('.landing'); if (li) li.scrollIntoView({ block: 'center', behavior: calm.matches ? 'auto' : 'smooth' }); }
+  if (location.hash === '#/year') { render(true); const li = main.querySelector('.landing'); if (li) li.scrollIntoView({ block: 'center', behavior: calm.matches ? 'auto' : 'smooth' }); }
   else render(true);
   toast(`${b.title} is on your shelf.`, 'Write about it', () => { focusNext = 'thoughts'; if (location.hash === '#/book/' + id) render(true); else location.hash = '#/book/' + id; });
 }
@@ -322,10 +325,10 @@ async function runSearch(q) {
     box().innerHTML = `<p class="hint" role="alert">${navigator.onLine === false ? "You're offline, so book search isn't available." : "Open Library didn't answer."} <button class="link" data-act="retry">Search again</button></p>${manualLink}`;
   } finally { clearTimeout(timer); if (lookup === mine && box()) box().removeAttribute('aria-busy'); }
 }
-function addForm(b, manual) {
+function addForm(b, manual, fromFront) {
   chosen = { ...b };
   const now = thisYear();
-  addBody.innerHTML = `<div class="add-head"><h2 id="add-title">${manual ? 'Add a book by hand' : 'Add to your books'}</h2><button class="link" data-act="${past ? 'open-past' : 'open-add'}">Back to search</button></div>
+  addBody.innerHTML = `<div class="add-head"><h2 id="add-title" tabindex="-1">${manual ? 'Add a book by hand' : 'Add to your books'}</h2><button class="link" data-act="${fromFront ? 'close-add' : past ? 'open-past' : 'open-add'}">${fromFront ? 'Close' : 'Back to search'}</button></div>
   <form data-form="add">
     ${manual ? `<div class="stack"><label for="m-title">Title</label><input id="m-title" required maxlength="500"><label for="m-author">Author</label><input id="m-author" maxlength="500"><label for="m-pages">Pages, if you know</label><input id="m-pages" type="number" min="1" max="50000"></div>`
       : `<div class="chosen">${cover(b, 'L')}<div><h3>${esc(b.title)}</h3><p class="by">${esc(byline(b))}</p><p class="facts">${[esc(b.publisher), b.pages && plural(b.pages, 'page')].filter(Boolean).join('. ')}</p><p class="desc" id="add-desc">Fetching the description...</p></div></div>`}
@@ -336,7 +339,7 @@ function addForm(b, manual) {
     <button class="btn">Add book</button>
   </form>`;
   addBody.scrollTop = 0;
-  (manual ? $('#m-title') : addBody.querySelector('input[name=status]:checked')).focus();
+  if (!fromFront) (manual ? $('#m-title') : addBody.querySelector('input[name=status]:checked')).focus();
   if (!manual) {
     const mine = chosen;
     const show = t => { if (chosen === mine && $('#add-desc')) { mine.description = t; $('#add-desc').textContent = t || 'No description available.'; } };
@@ -372,6 +375,15 @@ const actions = {
     if (await Cloud.deleteAccount()) { toast('Account deleted'); location.hash = '#/'; } else toast("Your account couldn't be deleted. Check your connection and try again.");
   },
   'close-add': () => addBox.close(),
+  // A cover on the front page: your own copy if you have it, otherwise its details.
+  front: el => {
+    const b = frontShelf()[+el.dataset.i], own = Store.books.find(x => x.key === b.key);
+    if (own) { location.hash = '#/book/' + own.id; return; }
+    past = false; found = [];
+    addForm(b, false, true);
+    if (!addBox.open) addBox.showModal();
+    addBody.scrollTop = 0; $('#add-title').focus();
+  },
   choose: el => { const b = found[+el.dataset.i]; if (b) addForm(b); },
   'go-own': el => { addBox.close(); location.hash = '#/book/' + el.dataset.id; },
   manual: () => addForm({ title: '', author: '' }, true),
@@ -572,6 +584,8 @@ Cloud.onTell = (what, detail) => {
 
 Store.onError = kind => toast(kind === 'save' ? "This browser wouldn't save that change. Save a backup so you don't lose it." : "Your saved library couldn't be read.");
 Store.load();
+// The sample library opens on its books, since that's what people come to see.
+if (Store.demo && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#/year');
 if (Store.demo) { $('#demo-bar').hidden = false; $('#leave-demo').href = location.pathname; }
 render();
 Cloud.start();
