@@ -302,10 +302,12 @@ const manualLink = `<p class="hint">Can't find it? <button class="link" data-act
 function searchSoon(q) {
   clearTimeout(typing); if (lookup) lookup.abort();
   const box = $('#add-results');
-  if (q.trim().length < 3) { found = []; box.innerHTML = '<p class="hint">Start typing and matching books will appear here.</p>'; return; }
+  q = q.trim();
+  if (!/[\p{L}\p{N}]/u.test(q)) { found = []; box.innerHTML = '<p class="hint">Start typing and matching books will appear here.</p>'; return; }
   box.setAttribute('aria-busy', 'true');
   if (!found.length) box.innerHTML = '<p class="hint" role="status">Looking for books...</p>';
-  typing = setTimeout(() => runSearch(q.trim()), 450);
+  // Wait a little longer after one or two letters, in case there are more to come.
+  typing = setTimeout(() => runSearch(q), BooksAPI.isShort(q) ? 900 : 450);
 }
 async function runSearch(q) {
   const mine = lookup = new AbortController();
@@ -318,7 +320,8 @@ async function runSearch(q) {
     box().innerHTML = (found.length ? `<p class="sr" role="status">${plural(found.length, 'result')}</p><ul class="found">${found.map((b, i) => {
       const own = Store.books.find(x => x.key && x.key === b.key);
       return `<li><button data-act="${own ? (past ? 'none' : 'go-own') : past ? 'add-past' : 'choose'}" data-i="${i}" ${own ? `data-id="${own.id}"` : ''}>${cover(b)}<span><strong>${esc(b.title)}</strong><span>${esc(byline(b))}</span>${b.publisher ? `<span class="dim">${esc(b.publisher)}</span>` : ''}${own ? `<span class="own">${past && own.status !== 'read' ? `Already in your books as "${STATUS[own.status].toLowerCase()}"` : 'Already in your books'}</span>` : ''}</span></button></li>`;
-    }).join('')}</ul>` : `<p class="hint" role="status">No books found for "${esc(q)}". Try fewer words, or just the author.</p>`) + manualLink;
+    }).join('')}</ul>` : `<p class="hint" role="status">No books found for "${esc(q)}". Try fewer words, or just the author.</p>`)
+      + (BooksAPI.isShort(q) && found.length ? `<p class="hint">Short titles match a lot of books. If yours isn't here, add the author's surname.</p>` : '') + manualLink;
   } catch (e) {
     if (lookup !== mine || !box() || (mine.signal.aborted && mine.signal.reason !== 'slow')) return;
     found = [];

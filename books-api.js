@@ -24,10 +24,18 @@ const BooksAPI = (() => {
     return json;
   }
 
+  // Open Library refuses general searches under three letters, but not title searches.
+  // Short words match thousands of titles, so ask for more and put exact matches first ("It", "We", "V.").
+  const isShort = q => [...q].length < 3;
+  const bare = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
   async function search(q, signal) {
-    const data = await get(`${ROOT}/search.json?q=${encodeURIComponent(q)}&limit=12&lang=en&fields=${FIELDS}`, signal);
+    // "It by Stephen King": the word "by" hides very short titles, so leave it out.
+    q = q.replace(/^(\S{1,2})\s+by\s+(?=\S)/i, '$1 ');
+    const short = isShort(q);
+    const data = await get(`${ROOT}/search.json?${short ? 'title' : 'q'}=${encodeURIComponent(q)}&limit=${short ? 100 : 12}&lang=en&fields=${FIELDS}`, signal);
     // A work groups every edition; lang=en asks for the English one, so its title and cover come first.
-    return (data.docs || []).map(d => {
+    const books = (data.docs || []).map(d => {
       const ed = (d.editions && d.editions.docs && d.editions.docs[0]) || {};
       return {
         key: d.key,
@@ -39,6 +47,9 @@ const BooksAPI = (() => {
         pages: d.number_of_pages_median || null,
       };
     });
+    if (!short) return books;
+    const exact = b => bare(b.title) === bare(q);
+    return [...books.filter(exact), ...books.filter(b => !exact(b))].slice(0, 12);
   }
 
   async function description(key, signal) {
@@ -52,5 +63,5 @@ const BooksAPI = (() => {
   }
 
   const coverURL = (id, size) => `https://covers.openlibrary.org/b/id/${id}-${size}.jpg?default=false`;
-  return { search, description, coverURL };
+  return { search, isShort, description, coverURL };
 })();
