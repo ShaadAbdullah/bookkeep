@@ -29,6 +29,13 @@ The database already exists. Until these steps are done, the site hides its sign
 5. In Authentication, then URL Configuration, set the Site URL to `https://YOUR-USERNAME.github.io/bookkeep/` and add the same address under Redirect URLs.
 6. Back in Google, under Audience, publish the app. Before that, only test users you list can sign in.
 
+## Turning on author news
+
+Author pages link to Google News for living authors. To list recent Guardian articles as well:
+
+1. Register for a free developer key at [Guardian Open Platform](https://open-platform.theguardian.com/access/). It is for non-commercial use.
+2. In Supabase, open Edge Functions, then Secrets, and add it as `GUARDIAN_API_KEY`.
+
 ## Files
 
 | File | What it does |
@@ -41,6 +48,8 @@ The database already exists. Until these steps are done, the site hides its sign
 | `config.js` | Which Supabase project to use |
 | `supabase/schema.sql` | Database tables and privacy rules |
 | `books-api.js` | Search, descriptions and covers from Open Library |
+| `authors.js` | Author pages: works, dates, introduction and news |
+| `supabase/functions/author-news` | Fetches recent Guardian articles about an author, keeping the key private |
 | `sample.js` | The library shown at `?demo` |
 
 ## Decisions
@@ -53,4 +62,4 @@ The database already exists. Until these steps are done, the site hides its sign
 
 ## Credits
 
-Book data and covers: [Open Library](https://openlibrary.org). Typefaces: Gelasio and Fira Sans, both under the SIL Open Font License (see `fonts`).
+Book data and covers: [Open Library](https://openlibrary.org). Author introductions: [Wikipedia](https://en.wikipedia.org), CC BY-SA. Typefaces: Gelasio and Fira Sans, both under the SIL Open Font License (see `fonts`).

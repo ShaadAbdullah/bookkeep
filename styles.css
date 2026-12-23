@@ -72,7 +72,8 @@ footer { padding-block: 2rem; margin-top: 5rem; color: var(--soft); font-size: .
 .shelf.with-action { --below: 7.6rem; }
 .stand { position: relative; min-width: 0; padding-inline: .5rem; }
 .stand > a, .stand > span { display: block; text-decoration: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-.stand > a { cursor: grab; }
+.stand > a:not(.author) { cursor: grab; }
+.stand > a.author:hover { color: var(--ink); }
 .stand .cover { width: 104px; max-width: 100%; height: var(--tall); aspect-ratio: auto; margin-top: calc(var(--up) - var(--tall)); padding: .7rem .6rem; border-radius: 2px 3px 0 0; transition: transform .2s ease-out, box-shadow .2s ease-out; box-shadow: 0 0 1px rgb(21 40 59 / .5), 5px -1px 9px -4px rgb(21 40 59 / .45); transform-origin: 50% 100%; }
 .stand .cover::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(0 0 0 / .22), rgb(255 255 255 / .22) 3%, rgb(0 0 0 / .1) 6%, transparent 10%); }
 .stand .cover-title { font-size: .9375rem; } .stand .cover-author { font-size: .75rem; }
@@ -112,6 +113,22 @@ footer { padding-block: 2rem; margin-top: 5rem; color: var(--soft); font-size: .
 .welcome > .front-hint { margin-top: 0; font-size: 1rem; color: var(--soft); }
 #add-title:focus { outline: 0; }
 
+.back { padding-top: .25rem; } .back .link { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; text-decoration: none; color: var(--soft); } .back .link:hover { color: var(--ink); } .back svg { transition: transform .15s; } .back .link:hover svg { transform: translateX(-3px); }
+.back + * { padding-top: .5rem !important; } .back + .book { padding-top: 0 !important; margin-top: .5rem; }
+a.author { text-decoration: none; } a.author:hover { color: var(--ink); text-decoration: underline; text-decoration-color: var(--red); text-underline-offset: .2em; }
+.by a.author, .chosen a.author { text-decoration: underline; text-decoration-color: var(--rule); text-decoration-thickness: 1.5px; text-underline-offset: .22em; } .by a.author:hover { text-decoration-color: var(--red); }
+
+/* Author page */
+.author-head { display: flex; gap: clamp(1.5rem, 4vw, 3rem); align-items: flex-start; }
+.portrait { width: clamp(7rem, 20vw, 12.5rem); aspect-ratio: 4 / 5; object-fit: cover; object-position: 50% 20%; border-radius: 2px; background: var(--rule); flex: none; box-shadow: 0 10px 22px -12px rgb(21 40 59 / .6); }
+.author-head > div { max-width: 42rem; min-width: 0; } .author-head .by { font: 400 1.1875rem/1.45 var(--serif); margin-top: .5rem; }
+.bio { font: 400 1.125rem/1.65 var(--serif); margin-top: 1rem; white-space: pre-line; } .author-head .facts { font-size: .9375rem; margin-top: 1rem; }
+.author-head + section { margin-top: 3.5rem; }
+.news ul { display: grid; gap: 1.1rem; max-width: 46rem; margin-bottom: 1rem; } .news li a { font: 500 1.1875rem/1.35 var(--serif); text-decoration: none; } .news li a:hover { text-decoration: underline; text-decoration-color: var(--red); text-underline-offset: .2em; } .news li span { display: block; color: var(--soft); font-size: .9375rem; }
+.sorter { display: flex; align-items: center; gap: .6rem; } #works-h { margin: 0; }
+.works .stand > a { cursor: pointer; } .works .yours .note { color: var(--red); font-weight: 600; }
+.others { margin-top: 1.5rem; }
+
 section + section { margin-top: 4rem; }
 
 /* Covers */
@@ -135,9 +152,11 @@ input.track { margin: 0; -webkit-appearance: none; appearance: none; flex: 1 0 1
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 2.25rem 1.5rem; }
 .grid a { display: block; text-decoration: none; } .grid strong { display: block; font: 500 1.0625rem/1.25 var(--serif); margin-top: .75rem; overflow-wrap: anywhere; }
 .grid a > span:not(.cover) { display: block; color: var(--soft); font-size: .9375rem; line-height: 1.35; margin-top: .15rem; }
+.grid li > a.author { display: block; color: var(--soft); font-size: .9375rem; line-height: 1.35; margin-top: .15rem; }
+.grid li > .stars { display: block; font-size: .9375rem; margin-top: .15rem; }
 .grid a:hover strong { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; }
 .grid .cover, .now .cover { transition: transform .2s ease-out; } .grid a:hover .cover, .now-cover:hover .cover { transform: translateY(-5px); }
-.grid a > span.stars { color: var(--red); letter-spacing: .08em; }
+.grid .stars { color: var(--red); letter-spacing: .08em; }
 
 main > h1 { padding-top: clamp(1rem, 4vw, 2.5rem); }
 .filters { display: flex; flex-wrap: wrap; gap: .9rem 1rem; margin: 1.75rem 0 1.5rem; }
@@ -224,6 +243,7 @@ dialog::backdrop { background: rgb(21 40 59 / .5); }
   .top { gap: .25rem 1rem; padding-block: 1rem; } .mark { margin-right: auto; } .top nav { order: 3; width: 100%; }
   .shelf { grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); } .stand { padding-inline: .3rem; } .stand strong { font-size: .9375rem; }
   .front .stand:nth-child(n+7) { display: none; }
+  .author-head { display: block; } .portrait { margin-bottom: 1.25rem; }
   .shelf-year { display: block; } .shelf-year h2 { padding: 0; } .shelf-year .shelf { margin-top: .25rem; }
   .book { display: flex; flex-direction: column; margin-inline: -.5rem; }
   .book aside { background: none; padding: 1.5rem 1.25rem 0; gap: 1.1rem; } .book aside > .cover { width: 9rem; } .book aside > * { max-width: none; }
