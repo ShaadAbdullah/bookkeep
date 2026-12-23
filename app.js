@@ -110,10 +110,13 @@ function bookshelfView() {
   const years = new Map();
   [...read].sort((a, b) => b.finished.localeCompare(a.finished)).forEach(b => { const y = b.finished.slice(0, 4); years.set(y, [...(years.get(y) || []), b]); });
   const first = [...years.keys()].filter(Boolean).pop();
+  // This year always has a shelf, so there's somewhere to drag a book to in January.
+  const now = String(thisYear()), shelves = [...years];
+  if (!years.has(now)) shelves.unshift([now, []]);
   return `<div class="year-head shelf-top"><div><h1 id="page-title" tabindex="-1">My bookshelf</h1>
     <p class="by">${read.length ? `${plural(read.length, 'book')} read${first ? `, going back to ${first}` : ''}` : 'Every book you have ever read'}</p></div>
     <button class="btn quiet" data-act="open-past">Add books you've read</button></div>
-  ${read.length ? [...years].map(([y, list]) => `<section class="shelf-year"><h2>${y || 'Some time ago'}</h2>${shelfOf(list.map(b => stand(b, '')).join(''), y ? `Read in ${y}` : 'Read, year not known')}</section>`).join('') + dragHint
+  ${read.length ? `<p class="drag-hint">Drag a book to another year to move it, or off the shelves to remove it<span class="by-touch"> (press and hold first)</span><span class="sr">. With a keyboard, open a book to change its year, or focus it and press Delete to remove it</span>.</p>` + shelves.map(([y, list]) => `<section class="shelf-year" data-year="${y}"><h2>${y || 'Some time ago'}</h2>${shelfOf(list.map(b => stand(b, '')).join('') || '<li class="stand bare"><span class="note">Nothing here yet</span></li>', y ? `Read in ${y}` : 'Read, year not known')}</section>`).join('')
     : `<div class="shelf-empty"><p>Start with the books you remember best. You can add a year for each one, or leave it out.</p></div>`}`;
 }
 
@@ -634,7 +637,9 @@ window.addEventListener('storage', e => { if (e.key === Store.key) { Store.load(
 
 /* ---------- Dragging a book off a shelf ----------
    Mouse: drag. Touch: press and hold, then drag, so ordinary scrolling still works.
-   Keyboard: focus the book and press Delete. All three can be undone. */
+   Keyboard: focus the book and press Delete. All three can be undone.
+   In My bookshelf a book can also be dropped on another year, or on the tray at the
+   bottom for a year that has no shelf yet. */
 const edge = 30;
 let hold = null, justDragged = false;
 function lift(p) {
@@ -646,26 +651,74 @@ function lift(p) {
   Object.assign(hold, { lifted: true, ghost: g, dx: p.x - hold.x, dy: p.y - hold.y });
   hold.li.classList.add('away'); document.body.classList.add('dragging');
   if (hold.touch && navigator.vibrate) navigator.vibrate(10);
+  hold.section = hold.shelf.closest('.shelf-year');
+  if (hold.section) { $('#tray').hidden = false; hold.frame = requestAnimationFrame(drift); }
   move(p);
+}
+// Near the top or bottom of the window the page scrolls by itself, so far-off years are in reach.
+function drift() {
+  if (!hold || !hold.lifted) return;
+  const y = hold.last.y, low = $('#tray').getBoundingClientRect().top, zone = 90;
+  const speed = y < zone ? (y - zone) / 6 : y > low - zone && y < low ? (y - low + zone) / 6 : 0;
+  if (speed) { const was = scrollY; scrollBy(0, speed); if (scrollY !== was) move(hold.last); }
+  hold.frame = requestAnimationFrame(drift);
+}
+// Where a book from My bookshelf would land: { off }, { year }, { ask } or nothing.
+function landing(p) {
+  const under = document.elementFromPoint(p.x, p.y), tray = under && under.closest('[data-tray]');
+  if (tray) return tray.dataset.tray === 'remove' ? { off: true } : { ask: true };
+  if (under && under.closest('#tray')) return {};
+  const section = under && under.closest('.shelf-year');
+  if (section) return section === hold.section ? {} : { year: section.dataset.year, section };
+  const all = main.querySelectorAll('.shelf-year'), a = all[0].getBoundingClientRect(), z = all[all.length - 1].getBoundingClientRect();
+  return { off: p.x < a.left - edge || p.x > a.right + edge || p.y < a.top - edge || p.y > z.bottom + edge };
+}
+const yearName = y => y || 'Some time ago';
+function moveToYear(id, year) {
+  const b = Store.book(id); if (!b || b.finished.slice(0, 4) === year) return;
+  const { finished, started } = b;
+  // A start date after the new year would make no sense, so it's cleared. Undo brings it back.
+  Store.update(id, { finished: year, started: year && started.slice(0, 4) > year ? '' : started });
+  landed = id; render(true);
+  toast(`Moved ${b.title} to ${year || 'some time ago'}.`, 'Undo', () => { if (Store.book(id)) { Store.update(id, { finished, started }); landed = id; render(true); } });
+}
+function askYear(id) {
+  const b = Store.book(id), d = $('#year-ask'); if (!b) return;
+  d.innerHTML = `<form><h2 id="year-ask-h">When did you finish ${esc(b.title)}?</h2><p><label for="ask-year">Year</label> <input id="ask-year" type="number" min="1900" max="${thisYear()}" inputmode="numeric" required></p><div class="row"><button class="btn">Move book</button><button type="button" class="btn quiet" id="year-no">Cancel</button></div></form>`;
+  $('#year-no').onclick = () => d.close();
+  d.querySelector('form').onsubmit = e => { e.preventDefault(); const y = $('#ask-year').value; d.close(); moveToYear(id, y); };
+  d.showModal();
 }
 function move(p) {
   const x = p.x - hold.x, y = p.y - hold.y, r = hold.shelf.getBoundingClientRect();
-  hold.off = p.x < r.left - edge || p.x > r.right + edge || p.y < r.top - edge || p.y > r.bottom + edge;
+  hold.to = hold.section ? landing(p) : {};
+  main.querySelectorAll('.shelf-year.aim').forEach(el => { if (el !== hold.to.section) el.classList.remove('aim'); });
+  if (hold.to.section) hold.to.section.classList.add('aim');
+  document.querySelectorAll('[data-tray]').forEach(el => el.classList.toggle('aim', el.dataset.tray === 'remove' ? !!hold.to.off : !!hold.to.ask));
+  hold.off = hold.section ? !!hold.to.off : p.x < r.left - edge || p.x > r.right + edge || p.y < r.top - edge || p.y > r.bottom + edge;
   hold.ghost.style.transform = `translate(${x}px, ${y}px) rotate(${hold.off ? 7 : -2}deg)`;
   hold.shelf.classList.toggle('leaving', hold.off);
-  const tip = $('#drag-tip'); tip.hidden = false; tip.textContent = hold.off ? 'Let go to remove' : 'Drag it off the shelf';
+  const tip = $('#drag-tip'); tip.hidden = false; tip.textContent = hold.off ? 'Let go to remove' : hold.to.year != null ? `Let go to move to ${yearName(hold.to.year)}` : hold.to.ask ? 'Let go to choose a year' : hold.section ? 'Drag it to another year' : 'Drag it off the shelf';
   tip.classList.toggle('off', hold.off);
-  tip.style.transform = `translate(${Math.min(innerWidth - 170, Math.max(8, p.x + 18))}px, ${Math.max(8, p.y - 44)}px)`;
+  tip.style.transform = `translate(${Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, p.x + 18))}px, ${Math.max(8, p.y - 44)}px)`;
 }
 function drop(cancel) {
   const h = hold; hold = null; if (!h) return;
   clearTimeout(h.timer); if (!h.lifted) return;
   justDragged = true; setTimeout(() => { justDragged = false; }, 50);
   document.body.classList.remove('dragging'); h.shelf.classList.remove('leaving'); $('#drag-tip').hidden = true;
+  if (h.section) {
+    cancelAnimationFrame(h.frame); $('#tray').hidden = true;
+    document.querySelectorAll('.aim').forEach(el => el.classList.remove('aim'));
+    if (!cancel && h.to.year != null) { h.ghost.remove(); h.li.classList.remove('away'); return moveToYear(h.id, h.to.year); }
+    if (!cancel && h.to.ask) setTimeout(() => askYear(h.id), 60);
+  }
   const gone = h.off && !cancel;
+  // The page may have scrolled since the book was picked up, so return to where its place is now.
+  const home = h.li.querySelector('.cover').getBoundingClientRect(), back = `translate(${home.left - parseFloat(h.ghost.style.left)}px, ${home.top - parseFloat(h.ghost.style.top)}px)`;
   const end = () => { h.ghost.remove(); h.li.classList.remove('away'); };
   if (gone) removeBook(h.id);
-  const a = h.ghost.animate(gone ? [{}, { transform: h.ghost.style.transform + ' translateY(140px) rotate(16deg)', opacity: 0 }] : [{}, { transform: 'none' }], { duration: calm.matches ? 0 : gone ? 320 : 180, easing: gone ? 'ease-in' : 'ease-out', fill: 'forwards' });
+  const a = h.ghost.animate(gone ? [{}, { transform: h.ghost.style.transform + ' translateY(140px) rotate(16deg)', opacity: 0 }] : [{}, { transform: back }], { duration: calm.matches ? 0 : gone ? 320 : 180, easing: gone ? 'ease-in' : 'ease-out', fill: 'forwards' });
   a.finished.then(end, end);
   if (gone) render(true);
 }
@@ -674,7 +727,7 @@ document.addEventListener('pointerdown', e => {
   if (!li || e.button || !e.isPrimary || e.target.closest('button')) return;
   if (hold) drop(true);
   const p = { x: e.clientX, y: e.clientY };
-  hold = { li, id: li.dataset.book, shelf: li.closest('[data-shelf]'), ...p, last: p, pointer: e.pointerId, touch: e.pointerType !== 'mouse' };
+  hold = { li, id: li.dataset.book, shelf: li.closest('[data-shelf]'), to: {}, ...p, last: p, pointer: e.pointerId, touch: e.pointerType !== 'mouse' };
   if (hold.touch) hold.timer = setTimeout(() => { if (hold && !hold.lifted) lift(hold.last); }, 380);
 });
 document.addEventListener('pointermove', e => {
