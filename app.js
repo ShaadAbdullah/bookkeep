@@ -214,7 +214,11 @@ function describe(b) {
 }
 function entry(b, e) {
   if (editing === e.id) return `<li><form data-form="edit-entry" data-id="${b.id}" data-entry="${e.id}"><label class="sr" for="edit-text">Edit entry</label><textarea id="edit-text" class="write" rows="4">${esc(e.text)}</textarea><div class="row"><button class="btn small">Save changes</button><button type="button" class="link" data-act="cancel-edit">Cancel</button></div></form></li>`;
-  return `<li class="${e.kind}"><p class="when"><time datetime="${e.date}">${longDate(e.date)}</time>${e.page ? `, page ${e.page}` : ''}</p><${e.kind === 'passage' ? 'blockquote' : 'div'} class="text">${esc(e.text)}</${e.kind === 'passage' ? 'blockquote' : 'div'}><p class="row"><button class="link" data-act="edit-entry" data-entry="${e.id}">Edit</button><button class="link" data-act="remove-entry" data-id="${b.id}" data-entry="${e.id}">Delete</button></p></li>`;
+  return entryHTML(e, `<p class="row"><button class="link" data-act="edit-entry" data-entry="${e.id}">Edit</button><button class="link" data-act="remove-entry" data-id="${b.id}" data-entry="${e.id}">Delete</button></p>`);
+}
+function entryHTML(e, extra = '') {
+  const tag = e.kind === 'passage' ? 'blockquote' : 'div';
+  return `<li class="${e.kind}"><p class="when"><time datetime="${e.date}">${longDate(e.date)}</time>${e.page ? `, page ${e.page}` : ''}</p><${tag} class="text">${esc(e.text)}</${tag}>${extra}</li>`;
 }
 
 /* ---------- Sharing a shelf ---------- */
@@ -241,29 +245,52 @@ function shareForm() {
   shareBody(`${link ? `<div class="share-link"><label for="share-url">Anyone with this link can see the shelf</label><input id="share-url" type="text" readonly value="${esc(shareURL(link.token))}"><p class="row"><button class="btn" data-act="copy-link">Copy link</button>${navigator.share ? '<button class="btn quiet" data-act="send-link">Send it...</button>' : ''}<a class="action" href="#/shared/${link.token}">See what they see</a></p></div>` : ''}
     <form data-form="share">
       <p><label for="share-name">Name to show</label><input id="share-name" type="text" required maxlength="60" autocomplete="off" value="${esc(link ? link.name : Store.account.name.split(' ')[0])}"></p>
-      <label class="check"><input type="checkbox" id="share-ratings"${link && link.show_ratings ? ' checked' : ''}> Show my star ratings</label>
-      <p class="hint">They'll see the books you've finished${scope === 'year' ? ` in ${year}` : ''}, with covers, authors and ${scope === 'year' ? 'the month' : 'the year'} you finished them. They can't see your notes, journal, email or anything else, and they can't change anything. The page keeps up with your shelf.</p>
-      <p class="row"><button class="btn${link ? ' quiet' : ''}">${link ? 'Save changes' : 'Make a link'}</button>${link ? '<button type="button" class="link danger" data-act="stop-share">Stop sharing</button>' : ''}</p>
+      <label class="check"><input type="checkbox" id="share-ratings" data-change="share-ratings"${link && link.show_ratings ? ' checked' : ''}> Show my star ratings</label>
+      <label class="check"><input type="checkbox" id="share-notes" data-change="share-notes" aria-describedby="share-notes-hint"${link && link.show_notes ? ' checked' : ''}> Let people read my notes and journal</label>
+      <p class="hint under-check" id="share-notes-hint">This covers what you thought of each book, and every journal entry and saved passage with its date, for all the finished books on this shelf.</p>
+      <p class="hint">They'll see the books you've finished${scope === 'year' ? ` in ${year}` : ''}, with covers, authors and ${scope === 'year' ? 'the month' : 'the year'} you finished them. Your ratings, notes and journal stay hidden unless you tick them here. Your email and the books you're reading or planning are never shown, and nobody can change anything. The page keeps up with your shelf.</p>
+      <p class="row"><button class="btn${link ? ' quiet' : ''}">${link ? 'Save name' : 'Make a link'}</button>${link ? '<button type="button" class="link danger" data-act="stop-share">Stop sharing</button>' : ''}</p>
     </form>`);
 }
 async function saveShare(button) {
-  const mine = sharing, name = $('#share-name').value.trim(), ratings = $('#share-ratings').checked;
+  const mine = sharing, name = $('#share-name').value.trim(), says = { name, show_ratings: $('#share-ratings').checked, show_notes: $('#share-notes').checked };
   if (!name) { $('#share-name').value = ''; $('#share-name').reportValidity(); return; }
   button.disabled = true;
   try {
     const had = mine.link;
-    mine.link = had ? await Cloud.links.change(had.token, name, ratings) : await Cloud.links.make(mine.scope, mine.year, name, ratings);
+    mine.link = had ? await Cloud.links.change(had.token, says) : await Cloud.links.make(mine.scope, mine.year, says);
     if (!mine.link) throw new Error('the link is gone');
     const synced = await Cloud.flush();       // so the page has the newest books straight away
     if (sharing !== mine) return;
     shareForm();
     if (!had) { $('#share-url').focus(); $('#share-url').select(); }
-    toast(!synced ? "Link ready. Your newest changes will show once they've been saved to your account." : had ? 'Changes saved' : 'Your link is ready');
+    toast(!synced ? "Link ready. Your newest changes will show once they've been saved to your account." : had ? 'Name saved' : 'Your link is ready');
   } catch (e) {
     console.warn('Share:', e.message);
     if (sharing === mine) openShare(mine.scope, mine.year);    // shows the true state, such as a link made on another device
     toast("That didn't save. Try again.");
   }
+}
+
+// With a link already out, a tick takes effect at once. Nobody should close the window thinking
+// their notes are hidden when they aren't. If it can't be saved, the tick goes back.
+async function setShare(box, field) {
+  const mine = sharing;
+  if (!mine || !mine.link) return;          // no link yet: the ticks are saved when it's made
+  const on = box.checked, boxes = [$('#share-ratings'), $('#share-notes')], what = field === 'show_notes' ? 'notes and journal' : 'ratings';
+  boxes.forEach(b => { b.disabled = true; });
+  try {
+    const link = await Cloud.links.change(mine.link.token, { [field]: on });
+    if (!link) throw new Error('the link is gone');
+    mine.link = link;
+    toast(on ? `People with the link can now see your ${what}` : `Your ${what} are now hidden from people with the link`);
+    if (on) Cloud.flush();
+  } catch (e) {
+    console.warn('Share:', e.message); box.checked = !on;
+    toast(on ? `That didn't save. Your ${what} are still hidden.` : `That didn't save. People can still see your ${what}, so try again.`);
+  }
+  boxes.forEach(b => { b.disabled = false; });
+  if (sharing === mine && box.isConnected) box.focus();
 }
 
 /* ---------- Someone else's shelf ----------
@@ -276,9 +303,23 @@ function loadShared(token) {
   Cloud.sharedShelf(token).then(s => {
     if (!s || !Array.isArray(s.books)) return done('none');
     mine.shelf = { name: String(s.name || 'A reader').slice(0, 60), scope: s.scope === 'all' ? 'all' : 'year', year: Number(s.year) || 0 };
-    mine.books = s.books.map(b => { const c = Store.tidyBook({ ...b, status: 'read' }); return { key: c.key, title: c.title, author: c.author, cover: c.cover, year: c.year, rating: c.rating, when: /^\d{4}(-\d{2})?$/.test(b.finished) ? b.finished : '' }; });
+    mine.books = s.books.map(b => { const c = Store.tidyBook({ ...b, status: 'read' }); return { key: c.key, title: c.title, author: c.author, cover: c.cover, year: c.year, rating: c.rating, thoughts: c.thoughts.trim(), entries: c.entries.filter(e => e.text.trim()), when: /^\d{4}(-\d{2})?$/.test(b.finished) ? b.finished : '' }; });
     done('ready');
   }, e => { console.warn('Shared shelf:', e.message); done('failed'); });
+}
+const hasNotes = b => !!(b.thoughts || b.entries.length);
+// Somebody's notes on one book, to read and not to change.
+function readNotes(i) {
+  const b = guest.books[i], own = b.key && Store.books.find(x => x.key === b.key), who = guest.shelf.name;
+  past = false; found = [];
+  addBody.innerHTML = `<div class="add-head"><h2 id="add-title" tabindex="-1">${esc(b.title)}</h2><button class="link" data-act="close-add">Close</button></div>
+    <div class="chosen guest-head">${cover(b)}<div><p class="by">${authorLink(b)}</p>
+    ${b.rating ? `<p class="stars" role="img" aria-label="Rated ${b.rating} out of 5">${'★'.repeat(b.rating)}</p>` : ''}
+    ${own ? `<p><a class="action" href="#/book/${own.id}">Open your own copy</a></p>` : Store.demo ? '' : `<p><button class="btn quiet" data-act="guest-add" data-i="${i}">Add it to your books</button></p>`}</div></div>
+    <div class="reading-notes">${b.thoughts ? `<section><h3>What ${esc(who)} thought</h3><p class="thought">${esc(b.thoughts)}</p></section>` : ''}
+    ${b.entries.length ? `<section><h3>${esc(who)}'s journal</h3><ol class="entries">${b.entries.map(e => entryHTML(e)).join('')}</ol></section>` : ''}</div>`;
+  if (!addBox.open) addBox.showModal();
+  addBody.scrollTop = 0; $('#add-title').focus();
 }
 function sharedView(token) {
   if (guest.token !== token) loadShared(token);
@@ -290,12 +331,12 @@ function sharedView(token) {
   const card = b => {
     const own = b.key && Store.books.find(x => x.key === b.key);
     const month = scope === 'year' && b.when.length === 7 ? asDate(b.when + '-01').toLocaleDateString(undefined, { month: 'long' }) : '';
-    return `<li class="stand"><button data-act="guest-book" data-i="${b.i}" style="--tall:${142 + hash(b.title) % 21}px">${cover(b)}<strong>${esc(b.title)}</strong></button>${authorLink(b, 'note')}${b.rating ? `<span class="note stars" role="img" aria-label="Rated ${b.rating} out of 5">${'★'.repeat(b.rating)}</span>` : own ? '<span class="note mine">You have this</span>' : month ? `<span class="note">${month}</span>` : ''}</li>`;
+    return `<li class="stand"><button data-act="guest-book" data-i="${b.i}" style="--tall:${142 + hash(b.title) % 21}px">${cover(b)}<strong>${esc(b.title)}</strong></button>${authorLink(b, 'note')}${b.rating ? `<span class="note stars" role="img" aria-label="Rated ${b.rating} out of 5">${'★'.repeat(b.rating)}</span>` : own ? '<span class="note mine">You have this</span>' : month ? `<span class="note">${month}</span>` : ''}${hasNotes(b) ? `<button class="link has-notes" data-act="guest-book" data-i="${b.i}" aria-label="Read the notes on ${esc(b.title)}">Read the notes</button>` : ''}</li>`;
   };
   const groups = new Map();
   if (scope === 'year') groups.set(String(year), books);
   else [...books].reverse().forEach(b => { const y = b.when.slice(0, 4); groups.set(y, [...(groups.get(y) || []), b]); });
-  const shelfHTML = (list, label) => `<ol class="shelf shared" aria-label="${esc(label)}">${list.map(card).join('')}</ol>`;
+  const shelfHTML = (list, label) => `<ol class="shelf shared${books.some(hasNotes) ? ' noted' : ''}" aria-label="${esc(label)}">${list.map(card).join('')}</ol>`;
   return `<div class="shelf-top">${h(esc(shelfTitle(name, scope, year)))}
     <p class="by">${plural(books.length, 'book')} read. Pick one to see what it's about${Store.demo ? '' : ' or add it to your own'}.</p></div>
     ${!books.length ? '<div class="shelf-empty"><p>Nothing on this shelf yet.</p></div>' : scope === 'year' ? shelfHTML(books, `Read in ${year}`)
@@ -611,7 +652,8 @@ const actions = {
     catch (e) { el.disabled = false; toast("Sharing couldn't be stopped. The link still works, so try again."); }
   },
   'shared-again': () => { guest.token = ''; render(true); },
-  'guest-book': el => { const b = guest.books[+el.dataset.i], own = b.key && Store.books.find(x => x.key === b.key); if (own) location.hash = '#/book/' + own.id; else showBook({ key: b.key, title: b.title, author: b.author, cover: b.cover, year: b.year }); },
+  'guest-add': el => { const b = guest.books[+el.dataset.i]; showBook({ key: b.key, title: b.title, author: b.author, cover: b.cover, year: b.year }); },
+  'guest-book': el => { const b = guest.books[+el.dataset.i], own = b.key && Store.books.find(x => x.key === b.key); if (hasNotes(b)) readNotes(+el.dataset.i); else if (own) location.hash = '#/book/' + own.id; else showBook({ key: b.key, title: b.title, author: b.author, cover: b.cover, year: b.year }); },
   'more-works': el => { el.disabled = true; el.textContent = 'Finding more...'; const ref = location.hash.slice(9); Authors.open(ref, () => {}).more().catch(() => { toast("More books didn't load. Try again."); render(true); }); },
   'author-again': () => { const ref = location.hash.slice(9); Authors.open(ref, () => authorChanged(ref), true); render(true); },
   'find-again': () => { findAuthor(location.hash.slice(9)); render(true); },
@@ -670,6 +712,8 @@ document.addEventListener('change', async e => {
   const t = e.target, id = t.dataset.id;
   if (t.id === 'import-file') return restore(t);
   switch (t.dataset.change) {
+    case 'share-ratings': setShare(t, 'show_ratings'); return;
+    case 'share-notes': setShare(t, 'show_notes'); return;
     case 'status': if (t.value === 'read') return finishBook(id); Store.setStatus(id, t.value); break;
     case 'format': Store.update(id, { format: t.value }); break;
     case 'rating': Store.update(id, { rating: +t.value }); break;
