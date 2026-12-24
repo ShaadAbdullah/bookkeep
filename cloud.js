@@ -119,8 +119,25 @@ const Cloud = (() => {
     });
   }
 
+  // Links to a shelf. The database makes the code and checks that each link is the reader's own.
+  const FIELDS = 'token,scope,year,name,show_ratings';
+  const links = {
+    get: (scope, year) => run(client.from('shares').select(FIELDS).eq('scope', scope).eq('year', year), user.id).then(r => r[0] || null),
+    make: (scope, year, name, ratings) => run(client.from('shares').insert({ scope, year, name, show_ratings: ratings }).select(FIELDS), user.id).then(r => r[0]),
+    change: (token, name, ratings) => run(client.from('shares').update({ name, show_ratings: ratings }).eq('token', token).select(FIELDS), user.id).then(r => r[0]),
+    stop: token => run(client.from('shares').delete().eq('token', token), user.id),
+  };
+  // Opening someone's link. This runs as a plain visitor, signed in or not, and can only read that one shelf.
+  async function sharedShelf(token) {
+    if (!/^[0-9a-f]{32}$/.test(token) || !url || !apiKey || secret) return null;
+    const res = await fetch(url + '/rest/v1/rpc/shared_shelf', { method: 'POST', cache: 'no-store', headers: { apikey: apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ share_token: token }) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+
   return {
-    enabled, start, sync,
+    enabled, start, sync, links, sharedShelf,
+    get ready() { return !!(client && user); },
     get open() { return open; },
     get state() { return state; },
     set onTell(fn) { tell = fn; },

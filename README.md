@@ -47,6 +47,7 @@ Author pages link to Google News for living authors. To list recent Guardian art
 | `cloud.js` | Google sign-in, and copying changes to and from the account |
 | `config.js` | Which Supabase project to use |
 | `supabase/schema.sql` | Database tables and privacy rules |
+| `supabase/shares.sql` | Shared shelves: who can make links, and exactly what visitors can see |
 | `books-api.js` | Search, descriptions and covers from Open Library |
 | `authors.js` | Author pages: works, dates, introduction and news |
 | `supabase/functions/author-news` | Fetches recent Guardian articles about an author, keeping the key private |

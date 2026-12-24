@@ -67,7 +67,7 @@ function yearView() {
       ${firstYear < now ? `<div class="year-nav"><button class="link" id="y-prev" data-act="year" data-by="-1" ${shelfYear <= firstYear ? 'disabled' : ''}>Earlier year</button><button class="link" id="y-next" data-act="year" data-by="1" ${shelfYear >= now ? 'disabled' : ''}>Later year</button></div>` : ''}
     </div>
     ${s.html}
-    ${s.count ? dragHint : ''}
+    ${s.count || Store.account ? `<div class="under-shelf">${s.count ? dragHint : '<span></span>'}${shareButton('year', shelfYear)}</div>` : ''}
     ${goalOpen ? `<form class="goal" data-form="goal"><label for="goal">Books you'd like to read in ${shelfYear}</label><input id="goal" name="goal" type="number" min="1" max="1000" inputmode="numeric" value="${s.goal || ''}"><button class="btn small">Save goal</button>${s.goal ? '<button type="button" class="link" data-act="clear-goal">Remove goal</button>' : ''}<button type="button" class="link" data-act="goal">Cancel</button></form>`
       : `<p class="goal">${goalText} <button class="link" id="goal-btn" data-act="goal">${s.goal ? 'Change goal' : 'Set a goal for the year'}</button></p>`}
   </section>
@@ -115,7 +115,7 @@ function bookshelfView() {
   if (!years.has(now)) shelves.unshift([now, []]);
   return `<div class="year-head shelf-top"><div><h1 id="page-title" tabindex="-1">My bookshelf</h1>
     <p class="by">${read.length ? `${plural(read.length, 'book')} read${first ? `, going back to ${first}` : ''}` : 'Every book you have ever read'}</p></div>
-    <button class="btn quiet" data-act="open-past">Add books you've read</button></div>
+    <div class="row">${read.length || Store.account ? shareButton('all', 0) : ''}<button class="btn quiet" data-act="open-past">Add books you've read</button></div></div>
   ${read.length ? `<p class="drag-hint">Drag a book to another year to move it, or off the shelves to remove it<span class="by-touch"> (press and hold first)</span><span class="sr">. With a keyboard, open a book to change its year, or focus it and press Delete to remove it</span>.</p>` + shelves.map(([y, list]) => `<section class="shelf-year" data-year="${y}"><h2>${y || 'Some time ago'}</h2>${shelfOf(list.map(b => stand(b, '')).join('') || '<li class="stand bare"><span class="note">Nothing here yet</span></li>', y ? `Read in ${y}` : 'Read, year not known')}</section>`).join('')
     : `<div class="shelf-empty"><p>Start with the books you remember best. You can add a year for each one, or leave it out.</p></div>`}`;
 }
@@ -217,6 +217,92 @@ function entry(b, e) {
   return `<li class="${e.kind}"><p class="when"><time datetime="${e.date}">${longDate(e.date)}</time>${e.page ? `, page ${e.page}` : ''}</p><${e.kind === 'passage' ? 'blockquote' : 'div'} class="text">${esc(e.text)}</${e.kind === 'passage' ? 'blockquote' : 'div'}><p class="row"><button class="link" data-act="edit-entry" data-entry="${e.id}">Edit</button><button class="link" data-act="remove-entry" data-id="${b.id}" data-entry="${e.id}">Delete</button></p></li>`;
 }
 
+/* ---------- Sharing a shelf ---------- */
+const shareButton = (scope, year) => Store.demo || !(Store.account || Cloud.open) ? '' : `<button class="btn quiet" id="share-btn" data-act="share" data-scope="${scope}" data-year="${year}">${scope === 'all' ? 'Share bookshelf' : `Share my ${year}`}</button>`;
+let sharing = null;          // { scope, year, link } while the window is open
+const shelfTitle = (name, scope, year) => scope === 'all' ? `${name}'s bookshelf` : `${name}'s ${year} in books`;
+const shareURL = token => location.origin + location.pathname + '#/shared/' + token;
+async function openShare(scope, year) {
+  const d = $('#share'), mine = sharing = { scope, year, link: null };
+  shareBody('<p class="hint" role="status">One moment...</p>');
+  if (!d.open) d.showModal();
+  if (!Store.account) return shareBody(`<p>Sign in first, so your link always shows your latest books.</p><p><button class="btn" data-act="google">Continue with Google</button></p>`);
+  try {
+    if (!Cloud.ready) throw new Error('not connected');
+    mine.link = await Cloud.links.get(scope, year);
+    if (sharing === mine) shareForm();
+  } catch (e) { console.warn('Share:', e.message); if (sharing === mine) shareBody(`<p role="alert">Your link couldn't be reached. Check your connection.</p><p><button class="btn" data-act="share" data-scope="${scope}" data-year="${year}">Try again</button></p>`); }
+}
+function shareBody(html) {
+  $('#share').innerHTML = `<div class="add-head"><h2 id="share-title">${sharing.scope === 'all' ? 'Share your bookshelf' : `Share your ${sharing.year}`}</h2><button class="link" data-act="close-share">Close</button></div>${html}`;
+}
+function shareForm() {
+  const { link, scope, year } = sharing;
+  shareBody(`${link ? `<div class="share-link"><label for="share-url">Anyone with this link can see the shelf</label><input id="share-url" type="text" readonly value="${esc(shareURL(link.token))}"><p class="row"><button class="btn" data-act="copy-link">Copy link</button>${navigator.share ? '<button class="btn quiet" data-act="send-link">Send it...</button>' : ''}<a class="action" href="#/shared/${link.token}">See what they see</a></p></div>` : ''}
+    <form data-form="share">
+      <p><label for="share-name">Name to show</label><input id="share-name" type="text" required maxlength="60" autocomplete="off" value="${esc(link ? link.name : Store.account.name.split(' ')[0])}"></p>
+      <label class="check"><input type="checkbox" id="share-ratings"${link && link.show_ratings ? ' checked' : ''}> Show my star ratings</label>
+      <p class="hint">They'll see the books you've finished${scope === 'year' ? ` in ${year}` : ''}, with covers, authors and ${scope === 'year' ? 'the month' : 'the year'} you finished them. They can't see your notes, journal, email or anything else, and they can't change anything. The page keeps up with your shelf.</p>
+      <p class="row"><button class="btn${link ? ' quiet' : ''}">${link ? 'Save changes' : 'Make a link'}</button>${link ? '<button type="button" class="link danger" data-act="stop-share">Stop sharing</button>' : ''}</p>
+    </form>`);
+}
+async function saveShare(button) {
+  const mine = sharing, name = $('#share-name').value.trim(), ratings = $('#share-ratings').checked;
+  if (!name) { $('#share-name').value = ''; $('#share-name').reportValidity(); return; }
+  button.disabled = true;
+  try {
+    const had = mine.link;
+    mine.link = had ? await Cloud.links.change(had.token, name, ratings) : await Cloud.links.make(mine.scope, mine.year, name, ratings);
+    if (!mine.link) throw new Error('the link is gone');
+    const synced = await Cloud.flush();       // so the page has the newest books straight away
+    if (sharing !== mine) return;
+    shareForm();
+    if (!had) { $('#share-url').focus(); $('#share-url').select(); }
+    toast(!synced ? "Link ready. Your newest changes will show once they've been saved to your account." : had ? 'Changes saved' : 'Your link is ready');
+  } catch (e) {
+    console.warn('Share:', e.message);
+    if (sharing === mine) openShare(mine.scope, mine.year);    // shows the true state, such as a link made on another device
+    toast("That didn't save. Try again.");
+  }
+}
+
+/* ---------- Someone else's shelf ----------
+   Read only. It never touches the visitor's own books, and everything on it is treated as
+   plain text, because it was written by somebody else. */
+let guest = { token: '', state: '', shelf: null, books: [] };
+function loadShared(token) {
+  guest = { token, state: 'busy', shelf: null, books: [] };
+  const mine = guest, done = state => { mine.state = state; if (guest === mine && location.hash === '#/shared/' + token) { if ($('dialog[open]')) late = true; else render(true); } };
+  Cloud.sharedShelf(token).then(s => {
+    if (!s || !Array.isArray(s.books)) return done('none');
+    mine.shelf = { name: String(s.name || 'A reader').slice(0, 60), scope: s.scope === 'all' ? 'all' : 'year', year: Number(s.year) || 0 };
+    mine.books = s.books.map(b => { const c = Store.tidyBook({ ...b, status: 'read' }); return { key: c.key, title: c.title, author: c.author, cover: c.cover, year: c.year, rating: c.rating, when: /^\d{4}(-\d{2})?$/.test(b.finished) ? b.finished : '' }; });
+    done('ready');
+  }, e => { console.warn('Shared shelf:', e.message); done('failed'); });
+}
+function sharedView(token) {
+  if (guest.token !== token) loadShared(token);
+  const h = text => `<h1 id="page-title" tabindex="-1">${text}</h1>`;
+  if (guest.state === 'busy') return h('Fetching the shelf...');
+  if (guest.state === 'failed') return h("The shelf didn't load") + '<p class="empty">Check your connection. <button class="link" data-act="shared-again">Try again</button></p>';
+  if (guest.state !== 'ready') return h("This shelf isn't shared any more") + '<p class="empty">Its owner may have stopped sharing it, or part of the link may be missing.</p><p><a class="action" href="#/">See what Bookkeep is</a></p>';
+  const { name, scope, year } = guest.shelf, books = guest.books.map((b, i) => ({ ...b, i }));
+  const card = b => {
+    const own = b.key && Store.books.find(x => x.key === b.key);
+    const month = scope === 'year' && b.when.length === 7 ? asDate(b.when + '-01').toLocaleDateString(undefined, { month: 'long' }) : '';
+    return `<li class="stand"><button data-act="guest-book" data-i="${b.i}" style="--tall:${142 + hash(b.title) % 21}px">${cover(b)}<strong>${esc(b.title)}</strong></button>${authorLink(b, 'note')}${b.rating ? `<span class="note stars" role="img" aria-label="Rated ${b.rating} out of 5">${'★'.repeat(b.rating)}</span>` : own ? '<span class="note mine">You have this</span>' : month ? `<span class="note">${month}</span>` : ''}</li>`;
+  };
+  const groups = new Map();
+  if (scope === 'year') groups.set(String(year), books);
+  else [...books].reverse().forEach(b => { const y = b.when.slice(0, 4); groups.set(y, [...(groups.get(y) || []), b]); });
+  const shelfHTML = (list, label) => `<ol class="shelf shared" aria-label="${esc(label)}">${list.map(card).join('')}</ol>`;
+  return `<div class="shelf-top">${h(esc(shelfTitle(name, scope, year)))}
+    <p class="by">${plural(books.length, 'book')} read. Pick one to see what it's about${Store.demo ? '' : ' or add it to your own'}.</p></div>
+    ${!books.length ? '<div class="shelf-empty"><p>Nothing on this shelf yet.</p></div>' : scope === 'year' ? shelfHTML(books, `Read in ${year}`)
+      : [...groups].sort((a, b) => b[0].localeCompare(a[0])).map(([y, list]) => `<section class="shelf-year"><h2>${y || 'Some time ago'}</h2>${shelfHTML(list, y ? `Read in ${y}` : 'Read, year not known')}</section>`).join('')}
+    ${Store.books.length ? '' : '<p class="start-own"><a class="btn" href="#/">Start your own bookshelf</a></p>'}`;
+}
+
 /* ---------- Author ---------- */
 let workSort = 'known';
 let shownWorks = [];        // what's on the author page right now, so a tap knows its book
@@ -305,6 +391,7 @@ const missing = hash => /^#\/book\//.test(hash || '') && !Store.book(hash.slice(
 function placeName(hash) {
   if (!hash) return '';       // after a reload we know there's a page to go back to, but not which
   const [, route = '', id = ''] = (hash || '').split('/');
+  if (route === 'shared') return guest.shelf && guest.token === id ? shelfTitle(guest.shelf.name, guest.shelf.scope, guest.shelf.year) : '';
   if (route === 'book') return (Store.book(id) || {}).title || '';
   if (route === 'author') return (Authors.known(id) || {}).name || '';
   return { '': 'the front page', year: 'This year', bookshelf: 'My bookshelf', library: 'All books' }[route] || '';
@@ -335,6 +422,9 @@ function render(keep = false) {
     b = Store.book(id); nav = '';
     main.innerHTML = b ? bookView(b) : `<h1 id="page-title" tabindex="-1">That book isn't here</h1><p class="empty">It may have been removed. <a href="#/library">See all your books</a></p>`;
     title = (b ? b.title : 'Not found') + ', Bookkeep';
+  } else if (route === 'shared') {
+    main.innerHTML = sharedView(id); nav = '';
+    title = (guest.shelf ? shelfTitle(guest.shelf.name, guest.shelf.scope, guest.shelf.year) : 'Shared shelf') + ', Bookkeep';
   } else if (route === 'author') {
     main.innerHTML = authorView(id);
     const p = Authors.known(id); title = (p ? p.name : 'Author') + ', Bookkeep'; nav = '';
@@ -507,6 +597,21 @@ const actions = {
   'back-search': () => openAdd(past, true),
   back: goBack,
   work: el => { const b = shownWorks.find(x => x.key === el.dataset.key); if (b) showBook(b); },
+  share: el => openShare(el.dataset.scope, +el.dataset.year),
+  'close-share': () => $('#share').close(),
+  'copy-link': async () => {
+    const box = $('#share-url');
+    try { await navigator.clipboard.writeText(box.value); toast('Link copied'); }
+    catch (e) { box.focus(); box.select(); toast(document.execCommand('copy') ? 'Link copied' : 'Press Ctrl+C or Cmd+C to copy the link'); }
+  },
+  'send-link': () => navigator.share({ title: shelfTitle(sharing.link.name, sharing.scope, sharing.year), url: shareURL(sharing.link.token) }).catch(() => {}),
+  'stop-share': async el => {
+    const mine = sharing; el.disabled = true;
+    try { await Cloud.links.stop(mine.link.token); mine.link = null; if (sharing === mine) shareForm(); toast('Sharing stopped. The old link no longer works.'); }
+    catch (e) { el.disabled = false; toast("Sharing couldn't be stopped. The link still works, so try again."); }
+  },
+  'shared-again': () => { guest.token = ''; render(true); },
+  'guest-book': el => { const b = guest.books[+el.dataset.i], own = b.key && Store.books.find(x => x.key === b.key); if (own) location.hash = '#/book/' + own.id; else showBook({ key: b.key, title: b.title, author: b.author, cover: b.cover, year: b.year }); },
   'more-works': el => { el.disabled = true; el.textContent = 'Finding more...'; const ref = location.hash.slice(9); Authors.open(ref, () => {}).more().catch(() => { toast("More books didn't load. Try again."); render(true); }); },
   'author-again': () => { const ref = location.hash.slice(9); Authors.open(ref, () => authorChanged(ref), true); render(true); },
   'find-again': () => { findAuthor(location.hash.slice(9)); render(true); },
@@ -590,6 +695,7 @@ document.addEventListener('submit', e => {
   if (!kind) return;
   e.preventDefault();
   if (kind === 'goal') { Store.setGoal(shelfYear, $('#goal').value); goalOpen = false; render(true); $('#goal-btn').focus(); }
+  if (kind === 'share') return void saveShare(e.submitter || f.querySelector('.btn'));
   if (kind === 'entry') {
     const text = $('#entry').value.trim();
     if (!text) { $('#entry').focus(); return; }
@@ -767,12 +873,14 @@ function openAccount() {
   const who = Store.account, d = $('#account');
   d.innerHTML = `<div class="add-head"><h2 id="account-title">${who ? esc(who.name) : 'Sign in to Bookkeep'}</h2><button class="link" data-act="close-account">Close</button></div>` + (who
     ? `<p class="by">${esc(who.email)}</p><p id="sync-line" role="status">${syncText()}</p><p class="row"><button class="btn" data-act="sign-out">Sign out</button><button class="link danger" data-act="delete-account">Delete account</button></p>`
-    : `<p>Your books will follow you to any device. ${Store.books.length ? `The ${Store.books.length === 1 ? 'book' : Store.books.length + ' books'} in this browser will move into your account.` : ''}</p><p><button class="btn" data-act="google">Continue with Google</button></p><p class="hint">Bookkeep stores your name, email and library. Other readers can't see them, and you can delete them at any time. <a href="privacy.html">Privacy policy</a></p>`);
+    : `<p>Your books will follow you to any device. ${Store.books.length ? `The ${Store.books.length === 1 ? 'book' : Store.books.length + ' books'} in this browser will move into your account.` : ''}</p><p><button class="btn" data-act="google">Continue with Google</button></p><p class="hint">Bookkeep stores your name, email and library. Other readers can't see them unless you share a shelf, and you can delete them at any time. <a href="privacy.html">Privacy policy</a></p>`);
   d.showModal();
 }
+$('#share').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+$('#share').addEventListener('close', () => { sharing = null; if (late) { late = false; setTimeout(() => render(true)); } });
 $('#account').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 Cloud.onTell = (what, detail) => {
-  if (what === 'state') accountBits();
+  if (what === 'state') { accountBits(); if (/^#\/(year|bookshelf)$/.test(location.hash) && !$('#share-btn') && Cloud.open && !editing && !hold && !goalOpen && !$('dialog[open]')) render(true); }
   if (what === 'library') { if ($('#account').open) $('#account').close(); if (!editing && !hold) render(true); }
   if (what === 'moved') toast(`Moved ${plural(detail, 'book')} into your account`);
   if (what === 'failed') toast(detail);

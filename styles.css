@@ -220,6 +220,10 @@ input[type=radio], input[type=checkbox] { accent-color: var(--red); width: 1.05r
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .22s; }
 
 /* Dialogs */
+.under-shelf { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1.5rem; }
+#share { width: 32rem; padding: 1.5rem; } #share p { margin-bottom: .9rem; } #share .hint { margin-top: .5rem; } #share label:not(.check) { display: block; font-weight: 600; margin-bottom: .25rem; } #share input[type=text] { width: 100%; }
+.share-link { padding-bottom: .6rem; margin-bottom: 1.1rem; border-bottom: 1px solid var(--rule); } .share-link input { margin-bottom: .75rem; text-overflow: ellipsis; }
+.shared { --below: 6.9rem; } .shared .stars { color: var(--red); letter-spacing: .08em; } .shared .mine { color: var(--red); font-weight: 600; } .start-own { margin-top: 3rem; } .start-own .btn { display: inline-flex; align-items: center; text-decoration: none; }
 #account { width: 27rem; padding: 1.5rem; } #account > p { margin-bottom: 1rem; }
 dialog { border: 0; border-radius: 4px; background: var(--sheet); color: var(--ink); padding: 0; box-shadow: 0 24px 60px -20px rgb(21 40 59 / .6); max-width: calc(100vw - 2rem); }
 dialog::backdrop { background: rgb(21 40 59 / .5); }

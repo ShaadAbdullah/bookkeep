@@ -119,7 +119,7 @@ const Store = (() => {
   }
 
   return {
-    demo, FORMATS, STATUSES, today, isoDate, load, save, add, update, setStatus,
+    demo, tidyBook: clean, FORMATS, STATUSES, today, isoDate, load, save, add, update, setStatus,
     get key() { return key(); },
     get account() { return account; },
     get books() { return data.books; },
